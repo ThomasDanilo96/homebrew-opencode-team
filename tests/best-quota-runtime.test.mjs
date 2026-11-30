@@ -958,6 +958,75 @@ test('automatic High falls back on insufficient envelope, but EXHAUSTED and UNKN
   }
 });
 
+test('opted-in Build uses Go only before dispatch and stays on its admitted provider for the turn', async t => {
+  const f = await fixture(t, 'active', { certified: true }, undefined, undefined, '2.3.2');
+  const connection = 'a'.repeat(64);
+  f.ctx.model.list = async () => ({ data: [
+    { providerID: 'openai', id: 'gpt-6.2-sol', variants: [{ id: 'medium' }] },
+    { providerID: 'opencode-go', id: 'qwen3.7-plus' },
+  ] });
+  f.ctx.agent.get = async () => ({ data: { model: { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'medium' } } });
+  f.ctx.session.switchModel = async () => assert.fail('fallback must not change the saved session model');
+  const session = { agent: 'build', time: { busy: 1 } };
+  f.ctx.session.get = async () => session;
+  const allowed = { type: 'user', text: 'GO-OK: Fix the label formatter; preserve the signature and run its unit tests.' };
+  let messages = [allowed];
+  f.ctx.session.context = async () => messages;
+  const quotas = (openai, go) => updateQuotaState(f.file, state => {
+    for (const snapshot of state.snapshots) {
+      state.sources[snapshot.provider] = { status: 'LIVE', connection };
+      for (const window of Object.values(snapshot.windows)) window.used = snapshot.provider === 'openai' ? openai : go;
+    }
+    return state;
+  });
+  const openai = { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'medium' };
+  const go = { providerID: 'opencode-go', id: 'qwen3.7-plus' };
+  const event = (id = 'opt-in') => ({ sessionID: id, agent: 'build', kind: 'primary',
+    model: { ...openai }, providerSwitch: { allowed: false } });
+  const resolve = async (request = event()) => {
+    await f.hooks['experimental.model.resolve'](request);
+    return request;
+  };
+  await quotas(20, 0);
+  assert.deepEqual((await resolve()).model, openai, 'keep Sol when it can admit the work');
+  await quotas(100, 0);
+  await assert.rejects(resolve(), /BEST_QUOTA_BLOCKED/, 'never switch after a prior step on Sol');
+  session.time.busy++;
+  const first = await resolve();
+  assert.deepEqual(first.model, go);
+  assert.equal(first.providerSwitch.allowed, true);
+  await f.hooks['model.request'](first);
+  await f.hooks['http.request'](first);
+  await assert.rejects(f.hooks['model.request']({ ...first, sessionID: 'unreserved' }), /incompatible-model/);
+  await quotas(20, 0);
+  assert.deepEqual((await resolve()).model, go, 'OpenAI recovery does not switch the current execution back');
+  await quotas(20, 100);
+  await assert.rejects(resolve(), /BEST_QUOTA_BLOCKED/, 'no fallback after starting on Go either');
+  assert.deepEqual((await resolve(event('new-turn'))).model, openai);
+  await quotas(100, 0);
+  for (const [id, context, model, capability] of [
+    ['unmarked', [{ ...allowed, text: 'Fix the label formatter.' }]],
+    ['critical', [{ ...allowed, skills: [{ id: 'security-review' }] }]],
+    ['prior-step', [allowed, { type: 'assistant' }]],
+    ['goal', [allowed, { type: 'synthetic', metadata: { source: 'goal' } }]],
+    ['explicit', [allowed], { ...openai, variant: 'medium' }],
+    ['old-runtime', [allowed], undefined, false],
+  ]) {
+    messages = context;
+    session.model = model;
+    const request = event(id);
+    if (capability === false) delete request.providerSwitch;
+    await assert.rejects(resolve(request), /BEST_QUOTA_BLOCKED/, id);
+  }
+  messages = [allowed];
+  session.model = undefined;
+  f.auth.binding = 'b'.repeat(64);
+  await assert.rejects(resolve(event('account-changed')), /BEST_QUOTA_BLOCKED/);
+  f.auth.binding = connection;
+  await quotas(100, 100);
+  await assert.rejects(resolve(event('both-exhausted')), /BEST_QUOTA_BLOCKED/);
+});
+
 async function concurrentEffortFixture(t, event) {
   const f = await fixture(t, 'active', undefined, undefined, event, '2.3.2');
   await seedSolCalibration(f.file);
