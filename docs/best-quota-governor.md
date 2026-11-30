@@ -311,6 +311,35 @@ deduplicatore di prompt/file sulla base di queste sole evidenze. Cache-read elev
 non è di per sé spreco; nessuna riduzione di qualità grafica o copertura dei test.
 Il costo nativo zero non viene interpretato come quota zero.
 
+## Fallback Build per un incarico ordinario
+
+Nel candidato di sviluppo, iniziare un **nuovo messaggio di Build** con
+`GO-OK:` autorizza Qwen3.7 Plus su Go per quel solo incarico, se Sol non è
+ammissibile. Esempio: `GO-OK: Correggi il formatter delle etichette senza
+cambiare la firma ed esegui i suoi test mirati.` Usarlo solo per lavoro
+circoscritto, con risultato verificabile; non per sicurezza, architettura
+o diagnosi ambigue. La selezione modello della sessione resta quella
+originale. Sol rimane la prima scelta; una volta ammesso il turno resta
+sul provider scelto, e un fallimento successivo non causa un replay.
+
+La scelta richiede il runtime Team con il supporto nativo al cambio di
+provider prima dell'invio. Non si applica a `/goal`, a messaggi con file,
+skill o agenti allegati, a continuazioni senza una nuova richiesta, né
+quando è selezionata esplicitamente una variante di Sol. Go deve essere
+presente nel catalogo, associato alla connessione di quota corrente, avere
+margine in tutte le finestre e passare il controllo Extra Usage. Se
+nessuna rotta è ammissibile, il turno resta bloccato senza invii. I
+fallback delle deleghe e della compattazione non cambiano. Il fallback
+non è disponibile sui binari precedenti.
+
+Verifica locale: la regressione del Governor riproduceva il rifiuto con
+Sol esaurito e Go utilizzabile. Ora passano 130 test quota e 28 test del
+launcher. La prova nativa arm64 con trasporto locale ha osservato due
+richieste Qwen nello stesso turno (anche dopo il recupero della quota Sol)
+senza cambiare il modello salvato. Il binario precedente non ha inviato
+alcuna richiesta nel medesimo scenario. Nessuna inferenza o misura di
+qualità/costo su abbonamenti reali; la qualifica CI resta da fare.
+
 ## Comandi
 
 Da questa checkout, perché il pacchetto Homebrew non è stato aggiornato/pubblicato:

@@ -959,7 +959,13 @@ test('automatic High falls back on insufficient envelope, but EXHAUSTED and UNKN
 });
 
 test('opted-in Build uses Go only before dispatch and stays on its admitted provider for the turn', async t => {
-  const f = await fixture(t, 'active', { certified: true }, undefined, undefined, '2.3.2');
+  const bus = new EventEmitter();
+  const f = await fixture(t, 'active', { certified: true }, undefined, {
+    subscribe: async function* ({ signal }) {
+      for await (const [event] of on(bus, 'event', { signal })) yield event;
+    },
+  }, '2.3.2');
+  t.after(f.cleanup);
   const connection = 'a'.repeat(64);
   f.ctx.model.list = async () => ({ data: [
     { providerID: 'openai', id: 'gpt-6.2-sol', variants: [{ id: 'medium' }] },
@@ -967,7 +973,7 @@ test('opted-in Build uses Go only before dispatch and stays on its admitted prov
   ] });
   f.ctx.agent.get = async () => ({ data: { model: { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'medium' } } });
   f.ctx.session.switchModel = async () => assert.fail('fallback must not change the saved session model');
-  const session = { agent: 'build', time: { busy: 1 } };
+  const session = { agent: 'build', time: { busy: Date.now() } };
   f.ctx.session.get = async () => session;
   const allowed = { type: 'user', text: 'GO-OK: Fix the label formatter; preserve the signature and run its unit tests.' };
   let messages = [allowed];
@@ -995,11 +1001,37 @@ test('opted-in Build uses Go only before dispatch and stays on its admitted prov
   const first = await resolve();
   assert.deepEqual(first.model, go);
   assert.equal(first.providerSwitch.allowed, true);
+  const leaseIDs = () => readQuotaState(f.file).leases.map(l => l.id);
+  const planned = leaseIDs();
+  await quotas(20, 0);
+  await assert.rejects(f.hooks['model.request']({ ...first, model: openai }), /build-fallback-model-changed/);
+  assert.deepEqual(leaseIDs(), planned, 'a different effective model cannot reserve a second lease');
   await f.hooks['model.request'](first);
   await f.hooks['http.request'](first);
   await assert.rejects(f.hooks['model.request']({ ...first, sessionID: 'unreserved' }), /incompatible-model/);
+  for (const mode of ['monitor', 'disabled']) {
+    f.auth.binding = 'b'.repeat(64);
+    await updateQuotaState(f.file, state => { state.policy.mode = mode; return state; });
+    await assert.rejects(f.hooks['http.request'](first), /build-fallback-policy-changed/);
+  }
+  await updateQuotaState(f.file, state => { state.policy.mode = 'active'; return state; });
+  f.auth.binding = connection;
   await quotas(20, 0);
+  bus.emit('event', { type: 'session.execution.succeeded', created: session.time.busy - 1, data: { sessionID: first.sessionID } });
+  await new Promise(setImmediate);
+  session.model = openai;
+  await assert.rejects(resolve(), /build-fallback-continuation-unverified/);
+  delete session.model;
   assert.deepEqual((await resolve()).model, go, 'OpenAI recovery does not switch the current execution back');
+  messages = [allowed, { type: 'assistant', agent: 'build', model: go, time: { created: session.time.busy + 1 } },
+    { type: 'user', text: 'Continue with the existing approach.' }];
+  session.model = openai;
+  const beforeReloadDenial = leaseIDs();
+  await assert.rejects(resolve(event('after-reload')), /build-fallback-continuation-unverified/,
+    'a continuation without its original routing receipt must not revert to Sol');
+  assert.deepEqual(leaseIDs(), beforeReloadDenial);
+  delete session.model;
+  messages = [allowed];
   await quotas(20, 100);
   await assert.rejects(resolve(), /BEST_QUOTA_BLOCKED/, 'no fallback after starting on Go either');
   assert.deepEqual((await resolve(event('new-turn'))).model, openai);
@@ -1008,6 +1040,7 @@ test('opted-in Build uses Go only before dispatch and stays on its admitted prov
     ['unmarked', [{ ...allowed, text: 'Fix the label formatter.' }]],
     ['critical', [{ ...allowed, skills: [{ id: 'security-review' }] }]],
     ['prior-step', [allowed, { type: 'assistant' }]],
+    ['steering', [{ type: 'assistant', agent: 'build', model: openai, time: { created: session.time.busy + 1 } }, allowed]],
     ['goal', [allowed, { type: 'synthetic', metadata: { source: 'goal' } }]],
     ['explicit', [allowed], { ...openai, variant: 'medium' }],
     ['old-runtime', [allowed], undefined, false],

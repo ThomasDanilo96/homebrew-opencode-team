@@ -609,6 +609,55 @@ test('native V2 quota gates existing sessions and native children before local t
     });
     await assertBlocked(bounded.id, 'Exhausted quota must stay blocked.');
     t.diagnostic('PASS: native High falls back to Medium under concurrency; exact release preserves other sessions; explicit High and exhaustion block');
+    await updateQuotaState(file, state => {
+      state.leases = [];
+      for (const snapshot of state.snapshots.filter(s => s.provider === 'opencode-go')) {
+        snapshot.at = new Date().toISOString();
+        for (const window of Object.values(snapshot.windows)) window.used = 0;
+      }
+      return state;
+    });
+    const { data: fallback } = await api('POST', '/api/session', {
+      title: 'Ordinary Build fallback fixture', agent: 'build', location: { directory: dir },
+      model: { providerID: 'openai', id: 'gpt-6.2-sol' },
+    });
+    const beforeFallback = requests;
+    const providers = [];
+    respond = async body => {
+      providers.push(body.model);
+      if (providers.length === 1) {
+        await updateQuotaState(file, state => {
+          state.snapshots.filter(s => s.provider === 'openai').forEach(s => { s.windows.weekly.used = 20; });
+          return state;
+        });
+        return { tool_calls: [{ index: 0, id: 'fallback-read', type: 'function', function: { name: 'shell',
+          arguments: JSON.stringify({ command: 'pwd', description: 'Read fixture working directory' }) } }] };
+      }
+      return { content: 'BUILD_FALLBACK_DONE' };
+    };
+    const { data: unmarked } = await api('POST', '/api/session', {
+      title: 'Unmarked Build fixture', agent: 'build', location: { directory: dir },
+      model: { providerID: 'openai', id: 'gpt-6.2-sol' },
+    });
+    await assertBlocked(unmarked.id, 'Fix the label formatter without changing its signature.');
+    assert.equal(requests, beforeFallback, 'unmarked Build must not dispatch to Go');
+    const outcome = await prompt(fallback.id, 'GO-OK: Fix the label formatter and run its focused test.');
+    if (outcome === 'failed' && process.env.OPENCODE_QUOTA_NATIVE_BUILD_FALLBACK !== '1') {
+      const log = await api('GET', `/api/experimental/session/${fallback.id}/export`);
+      assert.match(JSON.stringify(log), /BEST_QUOTA_BLOCKED/);
+      assert.equal(requests, beforeFallback, 'a runtime without the capability must not dispatch');
+      t.diagnostic('PASS: legacy runtime safely refuses cross-provider Build fallback');
+    } else {
+      assert.equal(outcome, 'succeeded');
+      assert.equal(requests, beforeFallback + 2);
+      assert.deepEqual(providers, ['qwen3.7-plus', 'qwen3.7-plus'],
+        'the actual tool continuation must stay on Go after Sol recovers');
+      const fallbackContext = await api('GET', `/api/session/${fallback.id}/context`);
+      assert.equal(fallbackContext.data.findLast(message => message.type === 'assistant').model.providerID, 'opencode-go');
+      t.diagnostic('PASS: native opted-in Build uses Go before dispatch without changing the session model');
+    }
+    assert.deepEqual((await api('GET', `/api/session/${fallback.id}`)).data.model, fallback.model,
+      'the cross-provider request must not change the saved model');
     configuration.agents.build.model = configuredBuild;
     fs.writeFileSync(config, JSON.stringify(configuration));
     t.diagnostic('PASS: native automatic Low/Medium/High reach loopback with matching assistant models; session selections untouched');

@@ -7,6 +7,7 @@ const kinds = { build: 'coding', general: 'coding', explore: 'scan', specialist:
   reviewer: 'review', plan: 'architecture', 'visual-designer': 'visual' };
 const candidate = (agent, model) => ({ agent, model, provider: model.split('/')[0] });
 const exploreFallback = 'openai/gpt-6.2-sol#low';
+const goBuild = 'opencode-go/qwen3.7-plus';
 const goCompaction = 'opencode-go/minimax-m3';
 const openaiCompaction = 'openai/gpt-6.2-sol#low';
 const blocked = (reason = 'admission-denied') => {
@@ -24,6 +25,8 @@ export async function setupGovernor(ctx, dependencies = {}) {
   const leases = new Map();
   const effortTurns = new Map();
   const requestReservations = new Map();
+  const buildFallbackTurn = event => event.kind === 'primary' && event.agent === 'build'
+    && effortTurns.get(event.sessionID)?.provider === 'opencode-go';
   const selectingCompactions = new Set();
   const asyncDelegation = ctx.app.version === '2.3.2';
   const active = state => state.policy?.mode === 'active';
@@ -44,9 +47,10 @@ export async function setupGovernor(ctx, dependencies = {}) {
     else state.runtime.instances[index] = receipt;
     return state;
   });
-  const guarded = fn => async event => {
+  const guarded = (fn, strict = () => false) => async event => {
+    const failClosed = strict(event);
     try {
-      if (readQuotaState(file).policy?.mode === 'disabled') return;
+      if (!failClosed && readQuotaState(file).policy?.mode === 'disabled') return;
       return await fn(event);
     }
     catch (error) {
@@ -54,7 +58,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       // text is logged: transport errors may contain credential material.
       let state;
       try { state = readQuotaState(file); } catch { blocked('quota-state-unavailable'); }
-      if (active(state)) throw error;
+      if (failClosed || active(state)) throw error;
       console.warn('BEST quota observation unavailable; monitor mode has not changed execution.');
     }
   };
@@ -129,15 +133,16 @@ export async function setupGovernor(ctx, dependencies = {}) {
     hookVerified: state.runtime?.version === ctx.app.version && state.runtime?.hookVerified === true,
   } })))();
   await guarded(() => refresh())();
-  async function choose(agent, models, leaseID, sessionID, reserveRequest) {
+  async function choose(agent, models, leaseID, sessionID, reserveRequest, buildFallback = false) {
     await refresh();
     const { data: inventory } = await ctx.model.list();
     const compaction = reserveRequest === 'compaction';
-    const bindings = compaction ? Object.fromEntries(await Promise.all(['opencode-go', 'openai'].map(async provider =>
+    const bindings = compaction || buildFallback ? Object.fromEntries(await Promise.all(
+      [...new Set(models.map(value => value.provider))].map(async provider =>
       [provider, await subscription(ctx, provider)]))) : null;
     const goCertified = (await (bindings
-      ? goPaymentSafety(readQuotaState(file), Date.now(), bindings['opencode-go'])
-      : goPaymentSafety(readQuotaState(file)))).certified === true;
+      ? bindings['opencode-go'] && goPaymentSafety(readQuotaState(file), Date.now(), bindings['opencode-go'])
+      : goPaymentSafety(readQuotaState(file))))?.certified === true;
     let decision, reservation;
     const state = await updateQuotaState(file, current => {
       const prediction = forecast(current, Date.now(), current.policy);
@@ -157,7 +162,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       const openaiSource = current.sources.openai;
       const candidates = models.filter(value => inventory.some(m => m.providerID === value.provider
         && m.id === value.model.split('/').slice(1).join('/').split('#')[0] && m.enabled !== false
-        && (!((reserveRequest && !compaction) || (compaction && value.model.includes('#')) || value.model === 'openai/gpt-6.2-sol#high')
+        && (!(value.model.includes('#') && (reserveRequest || value.model === 'openai/gpt-6.2-sol#high'))
           || m.variants?.some(variant => variant.id === value.model.split('#')[1]))))
         .filter(value => !leaseID || !active(current) || (current.leases ?? []).filter(l => l.provider === value.provider
             && l.scope !== 'admission' && (!sessionID || l.sessionID !== sessionID)).length
@@ -191,6 +196,10 @@ export async function setupGovernor(ctx, dependencies = {}) {
         decision = decideQuota({ ...routing, previous: undefined, candidates: candidates.filter(value => value.model === goCompaction) });
         if (decision.blocked) decision = decideQuota({ ...routing, previous: undefined,
           candidates: candidates.filter(value => value.model === openaiCompaction) });
+      } else if (buildFallback) {
+        decision = decideQuota({ ...routing, candidates: candidates.filter(value => value.provider === 'openai') });
+        if (decision.blocked) decision = decideQuota({ ...routing,
+          candidates: candidates.filter(value => value.provider === 'opencode-go') });
       } else if (!decision || decision.blocked) decision = decideQuota(routing);
       current.decisions.push({ ...decision, scope: 'routing', enforced: active(current) });
       if (reserveRequest && active(current) && !decision.blocked) {
@@ -337,8 +346,10 @@ export async function setupGovernor(ctx, dependencies = {}) {
     await refresh();
     const model = `${event.model.providerID}/${event.model.id}`;
     const state = readQuotaState(file);
+    const fallback = buildFallbackTurn(event);
     if (observation) observation.mode = state.policy?.mode ?? 'disabled';
     if (!active(state)) {
+      if (fallback) blocked('build-fallback-policy-changed');
       if (record && ['openai', 'opencode-go'].includes(event.model.providerID)) {
         await recordRequest(event, state);
       }
@@ -348,15 +359,18 @@ export async function setupGovernor(ctx, dependencies = {}) {
     // The guard sees the actual selected model, including old sessions and all
     // auxiliary calls. Never substitute HTTP endpoints, headers or credentials.
     const key = `${event.sessionID}:${event.kind}`;
-    const scoped = event.kind === 'compaction' && requestReservations.get(key)?.scoped;
+    const receipt = requestReservations.get(key);
+    const scoped = event.kind === 'compaction' && receipt?.scoped;
     const exactModel = `${model}${event.model.variant ? `#${event.model.variant}` : ''}`;
-    if (scoped && requestReservations.get(key)?.model !== exactModel) blocked('compaction-model-changed');
+    if (scoped && receipt.model !== exactModel) blocked('compaction-model-changed');
+    if (fallback && exactModel !== goBuild) blocked('build-fallback-model-changed');
+    if (fallback && receipt?.model !== goBuild) blocked('build-fallback-reservation-unavailable');
     const continuity = (event.kind === 'compaction' || event.agent === 'summary') && model === goCompaction;
     const roleModel = (await configuredModel(event.agent || 'build'))?.split('#')[0];
     const alternative = event.agent === 'general' ? (await configuredModel('specialist'))?.split('#')[0] : null;
     const compatible = model === roleModel || (event.agent === 'general' && model === alternative)
       || (event.agent === 'explore' && `${model}#${event.model.variant}` === exploreFallback)
-      || (event.kind === 'title' && model === 'openai/gpt-6-luna') || continuity || scoped;
+      || (event.kind === 'title' && model === 'openai/gpt-6-luna') || continuity || scoped || fallback;
     const binding = await subscription(ctx, event.model.providerID);
     if (event.model.providerID === 'opencode-go' && !(await goPaymentSafety(state, Date.now(), binding)).certified) blocked('go-payment-safety-unverified');
     if (!compatible || /claude|anthropic/i.test(model) || (/minimax/i.test(model) && !continuity)) blocked('incompatible-model');
@@ -378,6 +392,8 @@ export async function setupGovernor(ctx, dependencies = {}) {
       if (provider.connection !== binding) blocked('account-changed');
       if (provider.confirmedExhausted || ['EXHAUSTED', 'UNKNOWN'].includes(provider.state)) blocked('quota-unavailable');
       const pending = requestReservations.get(key);
+      if (fallback && !active(current)) blocked('build-fallback-policy-changed');
+      if (fallback && pending !== receipt) blocked('build-fallback-reservation-unavailable');
       if (pending?.model === selected.model && pending.connection !== binding) blocked('account-changed');
       // Reuse only this exact request's live receipt, never every reservation
       // sharing its session. Recheck quota and account, not a changed estimate
@@ -385,6 +401,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       const own = pending && (scoped || !record || !pending.recorded) && pending.model === selected.model
         && current.leases.find(lease => lease.id === pending.id);
       if (scoped && !own) blocked('compaction-reservation-unavailable');
+      if (fallback && !own) blocked('build-fallback-reservation-unavailable');
       alreadyRecorded = scoped && pending.recorded;
       const held = heldByWindow(current.leases.filter(lease =>
         lease.id !== own?.id && !(joining && lease.sessionID === event.sessionID)), event.model.providerID, prediction);
@@ -438,7 +455,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       await attest({ callbacks: { [name]: { at: new Date().toISOString(), outcome,
         mode: observation.mode, liveSubscription: Boolean(liveSubscription) } } });
     }
-  });
+  }, buildFallbackTurn);
   async function recordApplied(decision) {
     await updateQuotaState(file, current => {
       const index = current.decisions.findLastIndex(entry => entry.scope === 'routing'
@@ -489,17 +506,31 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const session = await ctx.session.get({ sessionID: event.sessionID });
     if (!session || session.parentID) return;
     const state = readQuotaState(file);
-    if (!active(state)) return;
+    if (!active(state)) {
+      if (buildFallbackTurn(event)) blocked('build-fallback-policy-changed');
+      return;
+    }
     if (session.model && (session.model.providerID !== 'openai' || session.model.id !== 'gpt-6.2-sol'
         || (session.model.variant && !['default', 'low', 'medium', 'high'].includes(session.model.variant)))) return;
     const explicit = ['low', 'medium', 'high'].includes(session.model?.variant)
       ? `openai/gpt-6.2-sol#${session.model.variant}` : undefined;
     const previous = effortTurns.get(event.sessionID);
     const busy = session.time?.busy ?? 0;
-    const continued = previous?.busy === busy && previous.explicit === explicit;
+    const sameExecution = previous?.busy === busy;
+    const continued = sameExecution && previous.explicit === explicit;
+    if (sameExecution && !continued && previous.provider === 'opencode-go') blocked('build-fallback-continuation-unverified');
     let effort = continued ? previous.effort : session.model?.variant ?? 'medium';
+    let optedIn = continued && previous.optedIn;
+    const messages = !continued && (!explicit || event.providerSwitch)
+      ? await ctx.session.context({ sessionID: event.sessionID }) : [];
+    // A plugin reload can lose the pin while the native execution continues.
+    // Use the execution start, not the last user message (which may be steering).
+    const executionSteps = event.providerSwitch && busy > 0 ? messages.filter(message =>
+      message.type === 'assistant' && message.agent === 'build' && message.time?.created >= busy) : [];
+    if (executionSteps.some(message => `${message.model?.providerID}/${message.model?.id}` === goBuild)) {
+      blocked('build-fallback-continuation-unverified');
+    }
     if (!continued && !explicit) {
-      const messages = await ctx.session.context({ sessionID: event.sessionID });
       const start = messages.findLastIndex(message => message.type === 'user'
         || (message.type === 'synthetic' && message.metadata?.source === 'goal'));
       const mandate = messages.slice(Math.max(0, start));
@@ -509,26 +540,39 @@ export async function setupGovernor(ctx, dependencies = {}) {
         || message.content?.some(part => part.type === 'tool' && part.name === 'todowrite'
           && part.state?.input?.todos?.filter(todo => ['pending', 'in_progress'].includes(todo.status)).length > 1));
       const task = mandate[0];
+      const authorized = task?.type === 'user' && /^GO-OK:[ \t]+\S/.test(task.text ?? '');
       // Only an unambiguous single response is automatically Low. Unknown work,
       // files and attached specialist skills retain the Medium default.
       const simple = task?.type === 'user' && !task.files?.length && !task.skills?.length && !task.agents?.length
         && /^(?:reply exactly|respond exactly|rispondi esattamente)\s+\S+[.!]?$/i.test(task.text?.trim() ?? '');
+      // An explicit, plain user message is an opt-in for this new execution,
+      // never a classification guessed from repository/tool output or a /goal.
+      optedIn = event.providerSwitch?.allowed === false && busy > 0 && !complex && !executionSteps.length && mandate.length === 1
+        && authorized && !task.files?.length && !task.skills?.length && !task.agents?.length;
       effort = complex ? 'high' : simple ? 'low' : 'medium';
     }
     const base = 'openai/gpt-6.2-sol';
-    const models = [candidate('build', `${base}#${effort}`)];
+    const pinnedProvider = optedIn && continued ? previous.provider : null;
+    const models = pinnedProvider === 'opencode-go' ? [] : [candidate('build', `${base}#${effort}`)];
     if (!explicit && effort === 'high') models.push(candidate('build', `${base}#medium`));
+    if (optedIn && pinnedProvider !== 'openai') models.push(candidate('build', goBuild));
     // Choose and reserve before native request construction, under the same
     // lock as admission. Another session cannot spend the chosen envelope.
     const { state: chosenState, decision, reservation } = await choose(
-      'build', models, undefined, event.sessionID, explicit ? 'explicit' : 'automatic');
-    if (!active(chosenState)) return;
+      'build', models, undefined, event.sessionID, explicit ? 'explicit' : 'automatic', optedIn);
+    if (!active(chosenState)) {
+      if (buildFallbackTurn(event)) blocked('build-fallback-policy-changed');
+      return;
+    }
     if (decision.blocked) blocked(decision.reason);
     requestReservations.set(`${event.sessionID}:${event.kind}`, reservation);
-    event.model = { ...event.model, variant: decision.candidate.model.split('#')[1] };
-    effortTurns.set(event.sessionID, { busy, explicit, effort });
+    if (decision.candidate.provider === 'opencode-go') {
+      event.model = { providerID: 'opencode-go', id: goBuild.split('/')[1] };
+      event.providerSwitch.allowed = true;
+    } else event.model = { ...event.model, variant: decision.candidate.model.split('#')[1] };
+    effortTurns.set(event.sessionID, { busy, explicit, effort, optedIn, provider: decision.candidate.provider });
     await recordApplied(decision);
-  }));
+  }, buildFallbackTurn));
   // Regulation must reach the request, not only the record. This native prompt
   // hook runs before the runner resolves the turn's model, so switching the
   // session here is what the turn actually runs on. A subagent child was
@@ -629,7 +673,8 @@ export async function setupGovernor(ctx, dependencies = {}) {
   if (ctx.event) eventLoop = (async () => {
     const types = ['session.execution.succeeded', 'session.execution.failed', 'session.execution.interrupted', 'session.step.ended'];
     for await (const event of ctx.event.subscribe({ types, signal: controller.signal })) {
-      if (event.type !== 'session.step.ended') effortTurns.delete(event.data.sessionID);
+      const turn = effortTurns.get(event.data.sessionID);
+      if (event.type !== 'session.step.ended' && turn && turn.busy <= event.created) effortTurns.delete(event.data.sessionID);
       const ended = new Set();
       if (asyncDelegation && event.type !== 'session.step.ended') {
         for (const lease of readQuotaState(file).leases ?? []) {

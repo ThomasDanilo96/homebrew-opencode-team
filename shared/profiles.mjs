@@ -363,7 +363,7 @@ function packagedBinary() {
   persistedAssetRoot();
   const version = '2.3.2';
   const upstream = 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1';
-  const patch = 'f25df04469b8156bab770a708ffa63e625e52224cd3149d697ddd7456031fdfc';
+  const patch = 'b1dcd56e57f1e9b1b0819e168f4ee0c7f3b5924ea166fface193b7105cd807d2';
   const runtime = path.join(packageRoot, 'runtime');
   const manifestFile = path.join(runtime, 'manifest.json');
   const binary = path.join(runtime, 'opencode');
@@ -898,7 +898,8 @@ try {
     } else if (args[1] === 'verify-runtime' && args.length === 2) {
       const { binary, version } = nativeBinary();
       command(process.execPath, ['--test', path.join(packageRoot, 'tests/best-quota-native.test.mjs')], {
-        cwd: packageRoot, env: { ...process.env, OPENCODE_QUOTA_NATIVE_BIN: binary }, timeout: 90000,
+        cwd: packageRoot, env: { ...process.env, OPENCODE_QUOTA_NATIVE_BIN: binary,
+          OPENCODE_QUOTA_NATIVE_BUILD_FALLBACK: packaged ? '1' : '' }, timeout: 90000,
       });
       // Record the actual installed runtime version, not a remembered one:
       // activation gates compare this receipt against the verified allow-list.

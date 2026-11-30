@@ -142,7 +142,7 @@ function packagedFixture(t) {
   // Cover hashing more than one chunk, including a partial final read.
   const bytes = fs.readFileSync(path.join(f.dir, 'opencode'), 'utf8') + `// ${' '.repeat(1024 * 1024)}\n`;
   const manifest = { version: '2.3.2', upstream: 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1',
-    patch_sha256: 'f25df04469b8156bab770a708ffa63e625e52224cd3149d697ddd7456031fdfc',
+    patch_sha256: 'b1dcd56e57f1e9b1b0819e168f4ee0c7f3b5924ea166fface193b7105cd807d2',
     platform: process.platform, arch: process.arch, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   fs.mkdirSync(path.dirname(path.dirname(opt)), { recursive: true });
   fs.symlinkSync(path.dirname(packageRoot), path.dirname(opt));
