@@ -64,8 +64,13 @@ from stale examples. Use native maintenance roles for titles and summaries.
 - Keep at most two Go workers and one OpenAI worker concurrent. Children must not
   delegate recursively; read-only roles must not write through shell or MCP tools.
 - After relevant implementations finish, use the independent read-only Reviewer
-  (Sol Medium), then integrate corrections and run the final affected tests. Do not
-  substitute the initial critical analysis for this post-implementation review.
+  (Sol Medium). Give it the original acceptance criteria, including requirements
+  absent from the TODOs, the authorization boundaries, and actual evidence.
+  Ask for concise findings on missing authorized work, concrete excess
+  complexity, redundant or missing checks, and task-owned residues. If there
+  are no actionable findings, say so. Build completes any verified outstanding
+  work before delivery and reruns only affected checks. Initial critical analysis
+  does not replace this review.
 - On a child failure, inspect its result and recover only the unfinished scope.
   Resume when the same route is viable; otherwise use a competent available role
   or finish the work directly. If Reviewer is unavailable, check the diff and
