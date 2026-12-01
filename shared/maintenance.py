@@ -355,6 +355,25 @@ def remove_retired_snapshot(directory):
     sync_directory(directory.parent)
 
 
+def remove_pending_snapshot(directory):
+    """Return logical bytes removed, or None for an unrecognized staging tree."""
+    try:
+        directory = safe_path(directory, directory=True, private=True)
+        children = list(directory.iterdir())
+        if not {child.name for child in children} <= {
+            "database.db", "database.db-journal", "database.db-wal",
+            "database.db-shm", "manifest.json",
+        }:
+            return None
+        size = sum(safe_path(child, private=True).stat().st_size for child in children)
+    except ValueError:
+        return None
+    for child in children:
+        child.unlink()
+    directory.rmdir()
+    return size
+
+
 def snapshot(path, state, profile, budget=30):
     started = time.monotonic()
     deadline = started + budget
@@ -374,6 +393,7 @@ def snapshot(path, state, profile, budget=30):
         snapshots = private_directory(state / SNAPSHOTS)
         directory = private_directory(snapshots / profile)
         existing = []
+        abandoned = []
         ignored = 0
         # Only directories named by this implementation and with verified receipts.
         for entry in directory.iterdir():
@@ -389,6 +409,9 @@ def snapshot(path, state, profile, budget=30):
                 t0 = verify_started
                 phase = "verify"
                 continue
+            if re.fullmatch(r"\.pending-[a-f0-9]{32}", entry.name):
+                abandoned.append(entry)
+                continue
             if not re.fullmatch(SNAPSHOT_NAME, entry.name):
                 ignored += 1
                 continue
@@ -397,6 +420,21 @@ def snapshot(path, state, profile, budget=30):
                 raise ValueError("profile-mismatch")
             existing.append((entry, manifest))
         timing["verify_existing_ms"] = round((time.monotonic() - t0) * 1000, 3)
+        # The maintenance lock excludes other writers. Preserve staging if no
+        # verified published backup exists, or if its contents are unexpected.
+        phase = "pending-recovery"
+        t0 = time.monotonic()
+        pending_reclaimed = 0
+        for entry in abandoned:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("snapshot-recovery-deadline")
+            removed = remove_pending_snapshot(entry) if existing else None
+            if removed is None:
+                ignored += 1
+            else:
+                pending_reclaimed += removed
+        if abandoned and existing:
+            sync_directory(directory)
         pending = directory / (".pending-" + uuid.uuid4().hex)
         pending.mkdir(mode=0o700)
         temporary = pending
@@ -442,7 +480,8 @@ def snapshot(path, state, profile, budget=30):
         t0 = time.monotonic()
         digest = checksum(database, deadline)
         timing["checksum_ms"] = round((time.monotonic() - t0) * 1000, 3)
-        report = {"status": "unchanged", "ignored_artifacts": ignored, "retired_bytes": 0}
+        report = {"status": "unchanged", "ignored_artifacts": ignored, "retired_bytes": 0,
+                  "pending_reclaimed_bytes": pending_reclaimed}
         survivors = sorted(existing, key=lambda item: item[0].name)[-3:]
         if not any(manifest["logical_sha256"] == logical for _, manifest in survivors):
             phase = "publish"
@@ -496,12 +535,8 @@ def snapshot(path, state, profile, budget=30):
         cleanup_started = time.monotonic()
         try:
             if temporary is not None and temporary.exists():
-                for name in ("database.db", "database.db-journal", "database.db-wal",
-                             "database.db-shm", "manifest.json"):
-                    artifact = safe_path(temporary / name)
-                    if artifact.exists():
-                        artifact.unlink()
-                temporary.rmdir()
+                if remove_pending_snapshot(temporary) is None:
+                    raise ValueError("unexpected-snapshot-files")
         except Exception as error:
             timing["cleanup_ms"] = round((time.monotonic() - cleanup_started) * 1000, 3)
             if primary_error is not None:

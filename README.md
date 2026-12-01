@@ -78,7 +78,10 @@ neither a freelist reduction nor a checkpoint guarantees filesystem space freed.
 Private SQLite snapshots live under the Team state root's
 `maintenance/snapshots-v1/{best,free}`; retain three verified snapshots per profile,
 deduplicated by lossless logical content. Each has a `database.db` and checksum
-manifest. They are SQLite recovery copies, not exports of separate auth/config
+manifest. After verifying the published backups, the maintenance lock permits
+removal of abandoned, unpublished SQLite staging files with the exact Team
+directory and file layout. Unrecognized or unsafe artifacts are left alone.
+Published snapshots are SQLite recovery copies, not exports of separate auth/config
 files or substitutes for the existing full-profile rollback backups. Before any
 manual restoration, stop all writers and independently verify the snapshot's
 SHA-256 and SQLite integrity; no live restore or session deletion is scheduled.
@@ -88,7 +91,7 @@ updates disabled. No package/plugin installation or automatic upgrade is perform
 results can be stale until the operator refreshes Homebrew metadata. Time Machine
 snapshots are not thinned or deleted.
 
-The maintenance launcher prunes only unopened Serena `.log` files older than
+Outside the backup directory, the maintenance launcher prunes only unopened Serena `.log` files older than
 30 days inside the BEST and FREE state roots. Uncertain process/path checks
 skip deletion. Docker, Chrome, global Serena state, tool output, project
 snapshots, runtime kegs and unclassified temporary files are not targets.
