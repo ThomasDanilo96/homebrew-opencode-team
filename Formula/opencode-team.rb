@@ -22,10 +22,6 @@ class OpencodeTeam < Formula
     chmod 0755, bin/"opencode-team"
   end
 
-  def post_install
-    system bin/"opencode-team", "cleanup", "reconcile" if OS.mac?
-  end
-
   test do
     expected_version = version.to_s
     assert_equal expected_version, (libexec/"VERSION").read.strip

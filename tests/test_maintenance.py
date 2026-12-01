@@ -1401,6 +1401,8 @@ except BlockingIOError:
 
     def test_run_identity_is_complete_and_constant_across_success_and_error_tasks(self):
         self.fixture().close()
+        self.state.mkdir(parents=True, exist_ok=True)
+        self.state.chmod(0o755)
         output = io.StringIO()
         with mock.patch.object(maintenance, "run_command", side_effect=run_command_json), \
                 mock.patch.object(maintenance, "snapshot", side_effect=TimeoutError("backup-deadline")), \

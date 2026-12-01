@@ -429,6 +429,25 @@ test('custom homes never schedule automatically and explicit enable escapes plis
   if (process.platform === 'darwin') ok(parsed);
 });
 
+test('first BEST launch installs maintenance once without adding launcher output', (t) => {
+  const f = fixture(t);
+  const calls = mockCleanup(f);
+  delete f.env.OPENCODE_TEAM_HOME;
+  const settings = path.join(f.home, '.config/opencode-team/best');
+  fs.mkdirSync(path.join(settings, 'v2'), { recursive: true });
+  fs.writeFileSync(path.join(settings, 'opencode.jsonc'), '{}\n');
+  fs.writeFileSync(path.join(settings, 'v2/AGENTS.md'), 'fixture\n');
+  for (let i = 0; i < 2; i++) {
+    const result = f.run('best', 'run', 'fixture');
+    ok(result);
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(calls().filter(([action]) => action === 'bootstrap').length, 1);
+  ok(f.run('cleanup', 'disable'));
+  ok(f.run('best', 'run', 'fixture'));
+  assert.equal(calls().filter(([action]) => action === 'bootstrap').length, 1);
+});
+
 test('scheduled cleanup follows the stable installation symlink across upgrades', (t) => {
   const f = fixture(t);
   mockCleanup(f);

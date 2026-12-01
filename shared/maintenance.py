@@ -328,8 +328,8 @@ def verify_snapshot(directory, deadline=None):
     return manifest
 
 
-def sync_directory(directory):
-    fd = os.open(safe_path(directory, directory=True, private=True),
+def sync_directory(directory, private=True):
+    fd = os.open(safe_path(directory, directory=True, private=private),
                  os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         os.fsync(fd)
@@ -630,7 +630,9 @@ def save_receipt(state, origin, receipt):
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, destination)
-        sync_directory(state)
+        # Older Team installs created the owned state directory with 0755.
+        # The receipt is 0600; the directory must still not be writable by others.
+        sync_directory(state, private=False)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

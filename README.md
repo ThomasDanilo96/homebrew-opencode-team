@@ -52,8 +52,10 @@ MCP connectivity.
 
 ### Automatic macOS maintenance
 
-On macOS, Homebrew post-install and normal `setup` reconcile one native
-LaunchAgent at **04:15 daily** without starting a run. The job follows the
+On macOS, normal `setup` and the first Team launch with stale or absent
+scheduling reconcile one native LaunchAgent at **04:15 daily** without
+starting a run. Homebrew's install sandbox does not configure the login
+LaunchAgent. The job follows the
 stable Homebrew `opt` path. `launchd` coalesces sleep-missed intervals on wake;
 an interval missed while shut down or logged out is not replayed.
 Session retention is **report-only**:

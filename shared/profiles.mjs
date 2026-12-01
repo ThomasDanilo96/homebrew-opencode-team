@@ -693,7 +693,7 @@ function locked(action) {
   finally { fs.closeSync(fd); fs.unlinkSync(lock); }
 }
 function cleanup(action, automatic = false) {
-  if (action === 'reconcile') return cleanup('enable', true);
+  const quiet = automatic === 'launch';
   if (!['enable', 'disable', 'uninstall', 'status', 'run', 'dry-run'].includes(action)) fail('Expected cleanup enable, disable, uninstall, status, run or dry-run');
   if (process.platform !== 'darwin') { console.log('Cleanup skipped: macOS only.'); return; }
   if (action === 'run' || action === 'dry-run') {
@@ -706,7 +706,10 @@ function cleanup(action, automatic = false) {
   // launchctl targets the login user, not $HOME. Isolated setup fixtures must
   // never register jobs in that user's real GUI domain.
   if (path.resolve(home) !== path.resolve(os.userInfo().homedir) || (automatic && teamHome)) {
-    if (automatic || action === 'status') { console.log('Cleanup not installed: custom HOME/root; scheduling skipped.'); return; }
+    if (automatic || action === 'status') {
+      if (!quiet) console.log('Cleanup not installed: custom HOME/root; scheduling skipped.');
+      return;
+    }
     fail('Cleanup scheduling requires the login user HOME; custom OPENCODE_TEAM_HOME needs explicit cleanup enable');
   }
   const label = 'io.opencode-team.safe-caches';
@@ -720,7 +723,14 @@ function cleanup(action, automatic = false) {
   const state = fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : null;
   if (fs.existsSync(marker) && (!state || typeof state.enabled !== 'boolean' || (state.plist !== null && typeof state.plist !== 'string'))) fail('Invalid cleanup ownership marker');
   if (fs.existsSync(plist) && (!state?.plist || fs.readFileSync(plist, 'utf8') !== state.plist)) fail(`Refusing unowned or modified cleanup agent: ${plist}`);
-  if (automatic && state?.enabled === false) { console.log('Cleanup disabled; preserving your preference.'); return; }
+  if (automatic && state?.enabled === false) {
+    if (!quiet) console.log('Cleanup disabled; preserving your preference.');
+    return;
+  }
+  const script = () => packaged ? path.join(persistedAssetRoot(), 'shared/maintenance.py')
+    : path.resolve(path.dirname(process.argv[1]), 'maintenance.py');
+  if (automatic === 'launch' && state?.enabled && fs.existsSync(plist) &&
+      state.plist.includes(script()) && state.plist.includes('<string>--scheduled</string>')) return;
   if (action === 'status' && !state) {
     console.log('Cleanup not installed.');
     return;
@@ -728,7 +738,7 @@ function cleanup(action, automatic = false) {
   const target = `gui/${uid}/${label}`;
   const result = spawnSync('/bin/launchctl', ['print', target], { encoding: 'utf8', timeout: 15000 });
   if (automatic && /Could not find domain/.test(result.stderr ?? '')) {
-    console.log('Cleanup scheduling deferred: no login GUI domain.');
+    if (!quiet) console.log('Cleanup scheduling deferred: no login GUI domain.');
     return;
   }
   if (result.error || (result.status !== 0 && !(result.status === 113 && /Could not find service/.test(result.stderr)))) fail(`launchctl print failed: ${result.error?.message || result.stderr || result.status}`);
@@ -773,13 +783,11 @@ function cleanup(action, automatic = false) {
   mkdir(path.dirname(log));
   // The packaged marker identifies the stable opt path. Source launchers can
   // also be invoked through a stable symlink, which argv retains.
-  const script = packaged ? path.join(persistedAssetRoot(), 'shared/maintenance.py')
-    : path.resolve(path.dirname(process.argv[1]), 'maintenance.py');
   const bytes = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
-<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${xml(script)}</string><string>--scheduled</string></array>
+<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${xml(script())}</string><string>--scheduled</string></array>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>${xml(home)}</string><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>${teamHome ? `<key>OPENCODE_TEAM_HOME</key><string>${xml(path.resolve(teamHome))}</string>` : ''}</dict>
 <key>StandardOutPath</key><string>${xml(log)}</string>
 <key>StandardErrorPath</key><string>${xml(log)}</string>
@@ -802,7 +810,7 @@ function cleanup(action, automatic = false) {
     }
   } else if (!state.enabled) atomicWrite(marker, json({ enabled: true, plist: bytes }));
   if (!loaded || changed) command('/bin/launchctl', ['bootstrap', `gui/${uid}`, plist], { timeout: 15000 });
-  console.log('Maintenance enabled: daily at 04:15; session deletion disabled; no maintenance run during setup.');
+  if (!quiet) console.log('Maintenance enabled: daily at 04:15; session deletion disabled; no maintenance run during setup.');
 }
 function setup() {
   nativeBinary();
@@ -913,6 +921,11 @@ function launch(profile, args) {
   if (!serviceStatus) repairKegReferences(profile);
   checkIdle();
   if (managedService(profile) !== managed) fail('Profile service mode changed; retry');
+  if (process.platform === 'darwin' && !teamHome &&
+      (!args.length || ['run', 'mini', '-s', '--session', '-c', '--continue'].includes(args[0]))) {
+    try { cleanup('enable', 'launch'); }
+    catch (error) { console.warn(`Maintenance not reconciled: ${error.message}`); }
+  }
   const nativeArgs = [...args];
   if (!managed && !serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
   const child = spawn(binary, nativeArgs, { env, stdio: 'inherit' });
