@@ -808,6 +808,44 @@ function checkIdle() {
   if (fs.existsSync(path.join(roots.config, '.setup-lock'))) fail('Setup or rollback in progress; retry after it finishes');
   if (fs.existsSync(path.join(roots.config, '.pending'))) fail('Interrupted setup; rerun setup before launching');
 }
+const managedPort = { best: '49376', free: '49377' };
+const managedFile = (profile) => path.join(roots.config, profile, '.managed-service');
+function managedService(profile) {
+  const file = managedFile(profile);
+  safe(file);
+  return fs.existsSync(file);
+}
+function changeServiceMode(profile, binary, env, action) {
+  const native = (...args) => command(binary, ['service', ...args], { env, timeout: 15000 });
+  locked(() => {
+    if (managedService(profile) === (action === 'adopt')) fail(`${profile} is already in the requested service mode`);
+    if (native('status') !== 'stopped') fail('Stop the existing managed service normally before changing mode');
+    const db = path.join(roots.data, profile, 'data/opencode/opencode.db');
+    const files = [db, `${db}-wal`, `${db}-shm`].filter(file => fs.existsSync(file));
+    if (files.length) {
+      const holders = spawnSync('/usr/sbin/lsof', ['-nP', '-w', '-t', ...files], { encoding: 'utf8', timeout: 10000 });
+      if (holders.stdout?.trim()) fail(`Close ${profile} database holders normally before changing mode: ${holders.stdout.trim().split(/\s+/).join(', ')}`);
+      if (holders.status !== 1 || holders.stderr?.trim()) fail(`Could not verify that ${profile} database is idle`);
+    }
+    if (native('get', 'remote') !== 'false') fail('Disable native remote access before changing service mode');
+    if (action === 'release') {
+      fs.unlinkSync(managedFile(profile));
+      return;
+    }
+    const hostname = native('get', 'hostname');
+    // Native saved environment can override XDG data and profile config in the detached server.
+    const savedEnv = spawnSync(binary, ['service', 'get', 'env'], { env, encoding: 'utf8', timeout: 15000 });
+    if (native('get', 'disabled') !== 'false' || (hostname && hostname !== '127.0.0.1') ||
+        savedEnv.status !== 0 || !/^\{\s*\}$/.test(savedEnv.stdout.trim())) {
+      fail('Adoption requires enabled native service settings, a loopback listener and no saved environment overrides');
+    }
+    const port = native('get', 'port');
+    if (port && port !== managedPort[profile]) fail(`Native port is already configured; review it before adopting port ${managedPort[profile]}`);
+    if (!port) native('set', 'port', managedPort[profile]);
+    atomicWrite(managedFile(profile), 'managed\n');
+  });
+  console.log(`${profile}: ${action === 'adopt' ? 'managed mode enabled; use service start to start it' : 'standalone mode restored'}`);
+}
 function doctor() {
   const { version } = nativeBinary();
   preflight();
@@ -824,19 +862,36 @@ function doctor() {
 function launch(profile, args) {
   validateProfile(profile);
   const serviceStatus = args.length === 2 && args[0] === 'service' && args[1] === 'status';
-  if (!serviceStatus && ['pair', 'service'].includes(args[0])) {
-    fail('Pairing and service changes require a qualified managed service cutover. Use service status to check the native service.');
-  }
+  const modeChange = args.length === 2 && args[0] === 'service' && ['adopt', 'release'].includes(args[1]);
   preflight();
   checkIdle();
+  const managed = managedService(profile);
+  if (!managed && !serviceStatus && !modeChange && ['pair', 'service'].includes(args[0])) {
+    fail('Pairing and service changes require a qualified managed service cutover. Use service status to check the native service.');
+  }
+  const separator = args.indexOf('--');
+  if (managed && (args[0] === 'serve' || args.slice(0, separator < 0 ? args.length : separator)
+    .some(arg => /^--(?:standalone|server)(?:=|$)/.test(arg)))) fail('Managed profiles cannot launch private servers or override the server URL');
+  const serviceAction = args.join(' ');
+  if (managed && args[0] === 'service' && !modeChange && ![
+    'service status', 'service start', 'service stop', 'service get remote', 'service unset remote',
+  ].includes(serviceAction)) fail('Unsupported managed service command; use status, start, stop, get remote, unset remote or release');
+  if (managed && args[0] === 'pair' && !(args.length === 2 && args[1] === '--remote')) fail('Use pair --remote for native mobile pairing');
   if (!fs.existsSync(configFile(profile)) || !fs.existsSync(instructionFile(profile))) fail('Profile not configured; run opencode-team setup');
   const { binary } = nativeBinary();
   checkIdle();
+  const env = profileEnvironment(profile);
+  if (modeChange) return changeServiceMode(profile, binary, env, args[1]);
+  if (args[0] === 'pair' &&
+      command(binary, ['service', 'status'], { env, timeout: 15000 }) !== `http://127.0.0.1:${managedPort[profile]}`) {
+    fail(`Start and verify the dedicated ${profile} service before remote pairing`);
+  }
   if (!serviceStatus) repairKegReferences(profile);
+  checkIdle();
+  if (managedService(profile) !== managed) fail('Profile service mode changed; retry');
   const nativeArgs = [...args];
-  const separator = nativeArgs.indexOf('--');
-  if (!serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
-  const child = spawn(binary, nativeArgs, { env: profileEnvironment(profile), stdio: 'inherit' });
+  if (!managed && !serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
+  const child = spawn(binary, nativeArgs, { env, stdio: 'inherit' });
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = signals.map((signal) => {
     const handler = () => child.kill(signal);
@@ -852,7 +907,8 @@ function launch(profile, args) {
 }
 function help() {
   console.log(`OpenCode Team: native V2 profiles\n\n  opencode-team best|free [native OpenCode arguments]\n  opencode-team start best|free [native OpenCode arguments]\n  opencode-team setup\n  opencode-team doctor\n  opencode-team config best|free\n  opencode-team rollback BACKUP_ID\n  opencode-team cleanup enable|disable|uninstall|status|run|dry-run
-  opencode-team best|free service status
+  opencode-team best|free service status|adopt|start|stop|release
+  opencode-team best|free pair --remote
   opencode-team cleanup legacy-status
   opencode-team cleanup legacy-retire LABEL --approve
   opencode-team best quota status|forecast|doctor
@@ -863,7 +919,7 @@ function help() {
   opencode-team best quota revoke-extra-usage-confirmation --confirmed-by USER_LABEL
   opencode-team best quota configure < policy.json
   opencode-team best quota manual openai|opencode-go < verified-usage.json
-   opencode-team version\n\nBEST: OpenAI coordinator + Go workers; connect both subscriptions with /connect.\nFREE: verified free models only; no paid credentials or fallback.\nmacOS setup schedules safe maintenance daily; session deletion is disabled.\nDisable/uninstall persist across setup.\nCustom HOME/root skips automatic scheduling; explicit enable requires the login HOME.\nResume natively: opencode-team best -s SESSION_ID\nNative CLI arguments are preserved, with --standalone added except for service status.\nPairing and service changes are not enabled.\nSee README for migration, backup and security boundaries.`);
+   opencode-team version\n\nBEST: OpenAI coordinator + Go workers; connect both subscriptions with /connect.\nFREE: verified free models only; no paid credentials or fallback.\nmacOS setup schedules safe maintenance daily; session deletion is disabled.\nDisable/uninstall persist across setup.\nCustom HOME/root skips automatic scheduling; explicit enable requires the login HOME.\nResume natively: opencode-team best -s SESSION_ID\nProfiles use standalone mode until explicitly adopted into their dedicated native service.\nSee docs/opencode-v2-compatibility.md for cutover, rollback and remote security.`);
 }
 try {
   const [action = 'help', ...args] = process.argv.slice(2);
@@ -901,7 +957,11 @@ try {
       console.log(json(await quotaCLI(['status'], file, quotaScope)));
     } else if (args[1] === 'refresh' && args.length === 2) {
       if (!readQuotaState(file).policy || readQuotaState(file).policy.mode === 'disabled') fail('Enable read-only quota collection first: best quota monitor');
-      command(nativeBinary().binary, ['api', 'get', '/api/agent', '--standalone'], { env: profileEnvironment('best'), timeout: 90000 });
+      checkIdle();
+      const { binary } = nativeBinary();
+      checkIdle();
+      const nativeArgs = managedService('best') ? ['debug', 'agents'] : ['api', 'get', '/api/agent', '--standalone'];
+      command(binary, nativeArgs, { env: profileEnvironment('best'), timeout: 90000 });
       console.log(json(await quotaCLI(['status'], file, quotaScope)));
     } else if (args[1] === 'verify-runtime' && args.length === 2) {
       const { binary, version } = nativeBinary();
@@ -925,8 +985,12 @@ try {
         const packagedRuntime = packaged ? nativeBinary() : undefined;
         const to = Date.now(), from = to - report.days * 86400000;
         try {
-          report.historical = nativeUsageReport(JSON.parse(command((packagedRuntime ?? nativeBinary()).binary,
-            ['api', 'get', `/api/experimental/session/stats?from=${from}&to=${to}&tools=summary`, '--standalone'],
+          checkIdle();
+          const { binary } = packagedRuntime ?? nativeBinary();
+          checkIdle();
+          const nativeArgs = ['api', 'get', `/api/experimental/session/stats?from=${from}&to=${to}&tools=summary`];
+          if (!managedService('best')) nativeArgs.push('--standalone');
+          report.historical = nativeUsageReport(JSON.parse(command(binary, nativeArgs,
             { env: profileEnvironment('best'), timeout: 90000 })));
         } catch {
           report.historical = { status: 'UNAVAILABLE', error: 'NATIVE_STATS_UNAVAILABLE' };

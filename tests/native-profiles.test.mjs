@@ -1156,6 +1156,55 @@ test('BEST and FREE native service status uses only the selected profile and doe
   }
 });
 
+test('adopted BEST and FREE use the dedicated service and pair without a private server', (t) => {
+  const f = fixture(t);
+  ok(f.run('setup'));
+  f.env.MOCK_VERSION = '2.3.2';
+  fs.writeFileSync(f.env.OPENCODE_TEAM_OPENCODE_BIN, `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === '--version') console.log('2.3.2');
+else if (args.join(' ') === 'service status') console.log(process.env.MOCK_SERVICE_STATUS || 'stopped');
+else if (args.join(' ') === 'service get disabled' || args.join(' ') === 'service get remote') console.log('false');
+else if (args.join(' ') === 'service get env') console.log('{}');
+else fs.writeFileSync(process.env.MOCK_CAPTURE, JSON.stringify(args));
+`);
+  const last = () => JSON.parse(fs.readFileSync(f.env.MOCK_CAPTURE, 'utf8'));
+  f.env.MOCK_SERVICE_STATUS = 'http://127.0.0.1:49374';
+  const busy = f.run('best', 'service', 'adopt');
+  assert.notEqual(busy.status, 0);
+  assert.match(busy.stderr, /stop the existing managed service/i);
+  delete f.env.MOCK_SERVICE_STATUS;
+  for (const [profile, port] of [['best', '49376'], ['free', '49377']]) {
+    ok(f.run(profile, 'service', 'adopt'));
+    assert.deepEqual(last(), ['service', 'set', 'port', port]);
+    ok(f.run(profile, 'service', 'start'));
+    assert.deepEqual(last(), ['service', 'start']);
+    ok(f.run(profile, 'run', '-s', 'ses_existing', 'hello'));
+    assert.deepEqual(last(), ['run', '-s', 'ses_existing', 'hello']);
+    const stopped = f.run(profile, 'pair', '--remote');
+    assert.notEqual(stopped.status, 0);
+    assert.match(stopped.stderr, /start and verify the dedicated/i);
+    f.env.MOCK_SERVICE_STATUS = `http://127.0.0.1:${port}`;
+    ok(f.run(profile, 'pair', '--remote'));
+    assert.deepEqual(last(), ['pair', '--remote']);
+    delete f.env.MOCK_SERVICE_STATUS;
+    for (const args of [['run', '--standalone'], ['run', '--server=http://localhost:1234'], ['serve'],
+      ['service', 'set', 'remote', 'true']]) assert.notEqual(f.run(profile, ...args).status, 0);
+  }
+  ok(f.run('free', 'service', 'release'));
+  ok(f.run('free', 'run', 'hello'));
+  assert.deepEqual(last(), ['run', 'hello', '--standalone']);
+  ok(f.run('best', 'run', 'hello'));
+  assert.deepEqual(last(), ['run', 'hello']);
+  ok(f.run('best', 'quota', 'monitor'));
+  ok(f.run('best', 'quota', 'refresh'));
+  assert.deepEqual(last(), ['debug', 'agents']);
+  ok(f.run('best', 'quota', 'report', '--days', '1'));
+  assert.deepEqual(last().slice(0, 2), ['api', 'get']);
+  assert.equal(last().length, 3);
+});
+
 test('setup is idempotent; migration backs up configs only and rollback preserves native auth/sessions', (t) => {
   const f = fixture(t);
   const old = '{ "plugin": ["legacy"], "model": "old" }\n';

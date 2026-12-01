@@ -22,17 +22,21 @@ for current roles/storage and [validation](validation.md) for executed evidence.
 `opencode-team best service status` and `opencode-team free service status`
 discover only the selected profile's native managed service; neither starts it.
 `stopped` means no ready managed service was discovered, **not** that no
-standalone server is using the database. Pairing and service changes remain
-disabled through Team until the cutover is qualified.
+standalone server is using the database. Profiles stay standalone until
+explicitly adopted; updating the launcher alone does not switch them.
 
-- Use the existing database, configuration, and provider credentials for each
-  profile. Registration is profile-local, but the default loopback port is
-  shared by installations on the same channel. A cutover needs distinct
-  listener ports and must prevent new standalone starts (including BEST quota
-  commands that open a private server). Let old processes exit normally and
-  verify the database has no remaining writer before starting the managed
-  service: native recovery assumes the previous owners are gone. For rollback,
-  verify managed exit before reopening the database in standalone mode.
+- Let all clients for the chosen profile finish and exit normally, including
+  any legacy service or retention job. Do not start it from an old launcher
+  during or after cutover. Run `opencode-team best service adopt`, then
+  `opencode-team best service start`; substitute `free` for FREE. Adoption
+  checks for a running service and open database files. It retains the profile's
+  database, configuration and provider credentials and assigns a dedicated
+  loopback port (BEST `49376`, FREE `49377`). Native recovery assumes previous
+  owners are gone; the file-handle check is not a lock on external binaries.
+- Once adopted, normal Team CLI commands and BEST quota refresh/report use the
+  native shared service. For rollback, wait for work to finish, run `service
+  unset remote` if enabled, `service stop`, and `service release` for the
+  selected profile. Keep the prior keg and leave the database in place.
 - Disposable BEST-like and FREE-like loopback services ran simultaneously with
   separate roots. Both loaded the configured Build model and Reviewer; native
   pairing rejected unauthenticated requests, reused codes, and cross-profile
@@ -40,10 +44,13 @@ disabled through Team until the cutover is qualified.
   the public relay, or the iPhone app.
 - `pair --remote` exposes the profile service, not a single session. Native
   OpenCode remembers consent, and enabling remote on an already running
-  service can restart it. Require explicit approval before public exposure;
-  never treat saved native consent as fresh approval. Keep the pairing link
-  and QR private. Redeeming a code yields a service-wide credential; removing
-  the tunnel does not revoke it. Rotating the service password revokes tokens.
+  service stops and starts it. After verifying unauthenticated access returns
+  `401` on the dedicated service and while it has no active work, run
+  `opencode-team best pair --remote` in a private Mac terminal and scan the QR
+  in the iPhone app. Keep the pairing link and QR private. Redeeming a code
+  yields a service-wide credential; removing the tunnel does not revoke it.
+  Rotating the native service password revokes tokens. FREE does not need a
+  tunnel for its local service.
 - The packaged Session Guard protects the full terminal composer, not the
   mobile composer. Pairing does not add its pre-submit dialog or draft safety
   to the iPhone app. A server-side prompt veto is not equivalent to that UI.

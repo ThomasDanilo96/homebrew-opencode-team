@@ -166,7 +166,9 @@ echo "## Isolation negative-control suite"
 run_suite /usr/bin/python3 -B tests/test_isolation.py -v 2>&1 || exit 1
 echo ""
 if [ "$target" = best-native ]; then
-  run_suite node --test --test-name-pattern='BEST' tests/native-profiles.test.mjs
+  shift
+  if [ "$#" -eq 0 ]; then set -- --test-name-pattern='BEST'; fi
+  run_suite node --test "$@" tests/native-profiles.test.mjs
   exit "$RC"
 fi
 if [ "$target" = quota ]; then
