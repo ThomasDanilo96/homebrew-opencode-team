@@ -202,7 +202,11 @@ export async function setupGovernor(ctx, dependencies = {}) {
         if (decision.blocked) decision = decideQuota({ ...routing,
           candidates: candidates.filter(value => value.provider === 'opencode-go') });
       } else if (!decision || decision.blocked) decision = decideQuota(routing);
-      current.decisions.push({ ...decision, scope: 'routing', enforced: active(current) });
+      // Rejoining a child uses its pinned model and reserves capacity, but it
+      // is not a new provider choice and must not reset delegation cooldown.
+      if (!sessionID || !leaseID || reserveRequest) {
+        current.decisions.push({ ...decision, scope: 'routing', enforced: active(current) });
+      }
       if (reserveRequest && active(current) && !decision.blocked) {
         const cost = observedRequestCost(decision.candidate, current, prediction, calibration);
         const envelope = reservationEnvelope(decision, cost, prediction.providers[decision.candidate.provider]);

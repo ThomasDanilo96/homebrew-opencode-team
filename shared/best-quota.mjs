@@ -502,14 +502,16 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
   // When pacing headroom is 0 for every provider (both under pressure), the
   // tie break goes to the provider with the most real remaining budget, so
   // regulation keeps routing instead of stalling; stable order is the last tie.
-  // General is the bounded implementation lane. Spend healthy Go allowance
-  // there before Sol; use normal quota scoring when Go is under pressure.
+  // General spends healthy Go allowance first. Under pressure, prefer Sol if
+  // it is admissible, even if both scores have fallen below the safety margin.
   const isPreferredLane = candidate => preferGoForGeneral && kind === 'coding'
     && candidate?.agent === 'general' && candidate.provider === 'opencode-go';
-  const preferGo = candidate => isPreferredLane(candidate)
-    && prediction.providers['opencode-go'].state === 'NORMAL' && score(candidate) > 0;
+  const go = available.find(isPreferredLane);
+  const healthyGo = go && prediction.providers['opencode-go'].state === 'NORMAL' && score(go) > 0;
+  const preferred = candidate => go !== undefined && (healthyGo ? candidate === go
+    : candidate.agent === 'general' && candidate.provider === 'openai');
   const ordered = available.map((candidate, index) => ({ candidate, index, score: score(candidate), budget: budget(candidate) }))
-    .sort((a, b) => Number(preferGo(b.candidate)) - Number(preferGo(a.candidate))
+    .sort((a, b) => Number(preferred(b.candidate)) - Number(preferred(a.candidate))
       || b.score - a.score || b.budget - a.budget || a.index - b.index);
   let selected = ordered[0].candidate;
   let reason = HIGH_RISK.includes(kind) ? 'high-risk-forces-openai' : kind === 'visual' ? 'visual-go-glm' : 'quota-headroom';
@@ -517,10 +519,10 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
     && candidate.agent === previous?.candidate?.agent);
   let priorSwitch = null;
   try { if (previous?.switchedAt) priorSwitch = timestamp(previous.switchedAt); } catch { /* Invalid prior state cannot pin a route. */ }
-  const goUnderPressure = isPreferredLane(incumbent) && !preferGo(incumbent);
+  const goUnderPressure = incumbent && incumbent === go && !healthyGo;
   if (incumbent && selected !== incumbent && priorSwitch !== null && priorSwitch <= now && !goUnderPressure
       && (now - priorSwitch < cooldownMs
-        || (preferGo(selected) === preferGo(incumbent) && score(selected) - score(incumbent) < hysteresisPercent))) {
+        || (preferred(selected) === preferred(incumbent) && score(selected) - score(incumbent) < hysteresisPercent))) {
     selected = incumbent;
     reason = 'quota-hysteresis';
   }

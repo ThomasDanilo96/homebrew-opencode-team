@@ -319,8 +319,8 @@ verificabili che può affidargli, senza prefissi o scelta del modello da
 parte dell'utente. Sol mantiene contratti, decisioni complesse,
 integrazione e review. Non vengono delegati per forza i ritocchi banali.
 Il Governor preferisce Go per le nuove deleghe General quando la quota
-è sana e ha margine; quando Go è sotto pressione, rivaluta i provider
-ammissibili, e se Go non è ammissibile considera Sol. Non cambia la
+è sana e ha margine; quando Go è sotto pressione preferisce Sol, se
+ammissibile. Se solo Go è ammissibile, può ancora usarlo. Non cambia la
 rotta di un figlio già avviato. L'istruzione si aggiunge al contesto
 della richiesta, senza modificare le istruzioni scritte dall'utente.
 

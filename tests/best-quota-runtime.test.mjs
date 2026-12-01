@@ -473,12 +473,16 @@ test('active Sol Build receives automatic offloading instructions without a user
 test('new General work uses Go with healthy margin even if OpenAI has more quota', async t => {
   const f = await fixture(t);
   t.after(f.cleanup);
-  for (const [id, goUsed, expected] of [['healthy', 30, 'opencode-go/qwen3.7-plus'],
-    ['tight', 90, 'openai/gpt-6.1-sol#medium'], ['empty', 100, 'openai/gpt-6.1-sol#medium'],
-    ['different-account', 0, 'openai/gpt-6.1-sol#medium']]) {
+  for (const [id, goUsed, solUsed, expected] of [['healthy', 30, 20, 'opencode-go/qwen3.7-plus'],
+    ['tight', 98, 86, 'openai/gpt-6.1-sol#medium'], ['empty', 100, 20, 'openai/gpt-6.1-sol#medium'],
+    ['different-account', 0, 20, 'openai/gpt-6.1-sol#medium'],
+    ['only-go-funded', 98, 100, 'opencode-go/qwen3.7-plus']]) {
     await updateQuotaState(f.file, state => {
       const go = state.snapshots.find(s => s.provider === 'opencode-go');
       Object.values(go.windows).forEach(w => { w.used = goUsed; });
+      state.snapshots.find(s => s.provider === 'openai').windows.weekly.used = solUsed;
+      go.connection = 'a'.repeat(64);
+      if (id === 'different-account') state.decisions = [];
       if (id === 'different-account') go.connection = 'b'.repeat(64);
       return state;
     });
@@ -501,6 +505,10 @@ test('dispatch admissions do not overwrite General routing cooldown', async t =>
     for (const window of Object.values(go.windows)) window.used = 10;
     return state;
   });
+  f.ctx.session.get = async () => ({ agent: 'general', model: { providerID: 'opencode-go', id: 'qwen3.7-plus' } });
+  const resume = { tool: 'subagent', id: 'resume', sessionID: 'parent', input: { agent: 'general', sessionID: 'child-go' } };
+  await f.tools['execute.before'](resume);
+  await f.tools['execute.after'](resume);
   const second = { tool: 'subagent', id: 'two', sessionID: 'parent', input: { agent: 'general' } };
   await f.tools['execute.before'](second);
   assert.equal(second.input.model, 'openai/gpt-6.1-sol#medium');

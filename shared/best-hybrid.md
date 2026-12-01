@@ -43,10 +43,6 @@ MiniMax M3 remains quarantined from implementation and automatic fallbacks;
 unchanged hidden summary/compaction roles are retained only for continuity.
 
 - Simple work: Build implements and verifies directly, without unnecessary children.
-- For an ordinary change with a tight file scope and focused acceptance tests,
-  prefer General for the implementation when the work is large enough to
-  justify delegation. Build keeps ownership of the contract, integration and
-  verification; do not repeat a working implementation to move it back to Sol.
 - Start complex mandates with native `/goal <objective>` on OpenCode 2.3.2.
   Reference the checkpoint and bound each deliverable with acceptance checks.
   Close it once those checks pass; do not expand it to fill time waiting for GO.
