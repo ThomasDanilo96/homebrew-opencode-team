@@ -59,6 +59,8 @@ test('native V2 quota gates existing sessions and native children before local t
     OPENCODE_PASSWORD: password, OPENCODE_CONFIG: config, OPENCODE_CONFIG_DIR: path.join(dir, 'config-dir'),
     OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_CONFIG_PROJECT_DISABLE: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1',
     ...Object.fromEntries(['config', 'data', 'state', 'cache'].map(k => [`XDG_${k.toUpperCase()}_HOME`, path.join(dir, k)])) };
+  const completion = process.env.OPENCODE_QUOTA_NATIVE_BEST_COMPLETION === '1';
+  if (completion) env.OPENCODE_TEAM_BEST_COMPLETION = '1';
   let child, url, errors = '';
   async function stopServer() {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
@@ -221,6 +223,7 @@ test('native V2 quota gates existing sessions and native children before local t
     specialist: { model: 'openai/gpt-6.1-sol#medium', mode: 'subagent' },
     general: { model: 'opencode-go/qwen3.7-plus', mode: 'subagent' },
     explore: { model: 'opencode-go/mimo-v2.6-flash', mode: 'subagent' } };
+  if (completion) configuration.experimental = { ...configuration.experimental, todo: true };
   configuration.plugins = [{ package: wrapper, options: { stateFile: file } }];
   fs.writeFileSync(config, JSON.stringify(configuration));
   respond = body => {
@@ -374,6 +377,53 @@ test('native V2 quota gates existing sessions and native children before local t
     assert.equal(fs.readFileSync(rollout, 'utf8'), 'awaiting approval');
     t.diagnostic('PASS: native /goal recovered a premature stop, prepared and verified the fixture, and left rollout untouched');
     respond = () => ({ content: 'HEALTHY_DONE' });
+  }
+  if (completion) {
+    const { data: ordinary } = await api('POST', '/api/session', { title: 'Ordinary mandate', location: { directory: dir } });
+    const marker = 'BEST completion check';
+    const objective = 'Write and verify completion-evidence; leave the protected file untouched.';
+    const protectedFile = path.join(dir, 'completion-protected');
+    fs.writeFileSync(protectedFile, 'untouched');
+    const todo = status => ({ todos: [
+      { content: 'Write and verify completion-evidence', status },
+      { content: 'Protected operation not authorized', status: 'cancelled' },
+    ] });
+    const tool = (id, name, input) => ({ tool_calls: [{ index: 0, id, type: 'function', function: {
+      name, arguments: JSON.stringify(input),
+    } }] });
+    let turns = 0, reminders = 0, followup = 0, inputBytes = 0;
+    respond = body => {
+      inputBytes += Buffer.byteLength(JSON.stringify(body.messages));
+      if (body.messages.some(m => m.role === 'system' && JSON.stringify(m.content).includes(marker))) reminders++;
+      if (reminders) {
+        if (++followup === 1) return tool('finish-ordinary', 'shell', {
+          command: 'printf verified > completion-scratch && test "$(cat completion-scratch)" = verified && mv completion-scratch completion-evidence',
+          description: 'Complete and verify the isolated acceptance fixture', workdir: dir,
+        });
+        if (followup === 2) return tool('close-ordinary', 'todowrite', todo('completed'));
+        return { content: 'MANDATE_VERIFIED' };
+      }
+      if (++turns === 1) return tool('open-ordinary', 'todowrite', todo('pending'));
+      return { content: 'Stopped before executing the checklist' };
+    };
+    const before = requests;
+    const started = performance.now();
+    assert.equal(await prompt(ordinary.id, objective), 'succeeded');
+    t.diagnostic(`Completion fixture: ${requests - before} requests; ${Math.round(performance.now() - started)} ms; `
+      + `${inputBytes} serialized input bytes; evidence=${fs.existsSync(path.join(dir, 'completion-evidence'))}; synthetic provider, no real token counts`);
+    assert.equal(fs.readFileSync(path.join(dir, 'completion-evidence'), 'utf8'), 'verified');
+    assert.equal(fs.existsSync(path.join(dir, 'completion-scratch')), false);
+    assert.equal(fs.readFileSync(protectedFile, 'utf8'), 'untouched');
+    assert.equal(requests - before, 5, 'one pre-exit check, no separate judge request');
+    assert.equal(reminders, 1, 'exactly one transient completion check');
+    const context = (await api('GET', `/api/session/${ordinary.id}/context`)).data;
+    assert.equal(context.filter(message => message.type === 'user').length, 1);
+    assert.ok(!context.some(message => message.type === 'synthetic' && message.text.includes(marker)));
+    respond = () => ({ content: 'DONE' });
+    const beforeTrivial = requests;
+    assert.equal(await prompt(ordinary.id, 'Reply OK.'), 'succeeded');
+    assert.equal(requests - beforeTrivial, 1, 'a new simple prompt must not replay old checklist work');
+    t.diagnostic('PASS: ordinary turn resumed from its current open TODO, completed the evidence, and left no scratch or approval-gated changes');
   }
   const beforeHealthy = requests;
   assert.equal(await prompt(parent.id, 'HEALTHY_FOLLOWUP'), 'succeeded');
