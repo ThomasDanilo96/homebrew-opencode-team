@@ -993,6 +993,32 @@ except BlockingIOError:
         self.assertEqual(caught.exception.snapshot_reason, "insufficient-space")
         self.assertFalse(caught.exception.published)
 
+    def test_locked_snapshot_recovers_only_owned_unpublished_residues(self):
+        self.fixture().close()
+        maintenance.snapshot(self.db, self.state, "best")
+        directory = self.state / maintenance.SNAPSHOTS / "best"
+        published = next(directory.iterdir())
+        abandoned = directory / (".pending-" + "a" * 32)
+        unknown = directory / (".pending-" + "b" * 32)
+        linked = directory / (".pending-" + "c" * 32)
+        for entry in (abandoned, unknown, linked):
+            entry.mkdir(mode=0o700)
+        partial = abandoned / "database.db"
+        partial.touch(mode=0o600)
+        partial.write_bytes(b"partial")
+        extra = unknown / "manual-copy"
+        extra.touch(mode=0o600)
+        (linked / "database.db").symlink_to(published / "database.db")
+        with maintenance.locked(self.state):
+            result = maintenance.snapshot(self.db, self.state, "best")
+        self.assertEqual(result["status"], "unchanged")
+        self.assertEqual(result["pending_reclaimed_bytes"], len(b"partial"))
+        self.assertEqual(result["ignored_artifacts"], 2)
+        self.assertFalse(abandoned.exists())
+        self.assertTrue(extra.exists())
+        self.assertTrue((linked / "database.db").is_symlink())
+        self.assertEqual(maintenance.verify_snapshot(published)["profile"], "best")
+
     def test_retired_recovery_deadline_preserves_artifact(self):
         self.fixture().close()
         maintenance.snapshot(self.db, self.state, "best")
