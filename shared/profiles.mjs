@@ -823,15 +823,19 @@ function doctor() {
 }
 function launch(profile, args) {
   validateProfile(profile);
+  const serviceStatus = args.length === 2 && args[0] === 'service' && args[1] === 'status';
+  if (!serviceStatus && ['pair', 'service'].includes(args[0])) {
+    fail('Pairing and service changes require a qualified managed service cutover. Use service status to check the native service.');
+  }
   preflight();
   checkIdle();
   if (!fs.existsSync(configFile(profile)) || !fs.existsSync(instructionFile(profile))) fail('Profile not configured; run opencode-team setup');
   const { binary } = nativeBinary();
   checkIdle();
-  repairKegReferences(profile);
+  if (!serviceStatus) repairKegReferences(profile);
   const nativeArgs = [...args];
   const separator = nativeArgs.indexOf('--');
-  nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
+  if (!serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
   const child = spawn(binary, nativeArgs, { env: profileEnvironment(profile), stdio: 'inherit' });
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = signals.map((signal) => {
@@ -848,6 +852,7 @@ function launch(profile, args) {
 }
 function help() {
   console.log(`OpenCode Team: native V2 profiles\n\n  opencode-team best|free [native OpenCode arguments]\n  opencode-team start best|free [native OpenCode arguments]\n  opencode-team setup\n  opencode-team doctor\n  opencode-team config best|free\n  opencode-team rollback BACKUP_ID\n  opencode-team cleanup enable|disable|uninstall|status|run|dry-run
+  opencode-team best|free service status
   opencode-team cleanup legacy-status
   opencode-team cleanup legacy-retire LABEL --approve
   opencode-team best quota status|forecast|doctor
@@ -858,7 +863,7 @@ function help() {
   opencode-team best quota revoke-extra-usage-confirmation --confirmed-by USER_LABEL
   opencode-team best quota configure < policy.json
   opencode-team best quota manual openai|opencode-go < verified-usage.json
-  opencode-team version\n\nBEST: OpenAI coordinator + Go workers; connect both subscriptions with /connect.\nFREE: verified free models only; no paid credentials or fallback.\nmacOS setup schedules safe maintenance daily; session deletion is disabled.\nDisable/uninstall persist across setup.\nCustom HOME/root skips automatic scheduling; explicit enable requires the login HOME.\nResume natively: opencode-team best -s SESSION_ID\nNative CLI arguments are preserved, with --standalone added in command scope.\nSee README for migration, backup and security boundaries.`);
+   opencode-team version\n\nBEST: OpenAI coordinator + Go workers; connect both subscriptions with /connect.\nFREE: verified free models only; no paid credentials or fallback.\nmacOS setup schedules safe maintenance daily; session deletion is disabled.\nDisable/uninstall persist across setup.\nCustom HOME/root skips automatic scheduling; explicit enable requires the login HOME.\nResume natively: opencode-team best -s SESSION_ID\nNative CLI arguments are preserved, with --standalone added except for service status.\nPairing and service changes are not enabled.\nSee README for migration, backup and security boundaries.`);
 }
 try {
   const [action = 'help', ...args] = process.argv.slice(2);

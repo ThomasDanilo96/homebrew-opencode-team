@@ -1132,6 +1132,30 @@ require('fs').writeFileSync(process.env.MOCK_CAPTURE, JSON.stringify(args));
   assert.deepEqual(JSON.parse(fs.readFileSync(f.env.MOCK_CAPTURE)), ['run', '--standalone', '--', '--literal-prompt']);
 });
 
+test('BEST and FREE native service status uses only the selected profile and does not enable pairing', (t) => {
+  const f = fixture(t);
+  ok(f.run('setup'));
+  f.env.XDG_STATE_HOME = path.join(f.dir, 'standard-state');
+  for (const profile of ['best', 'free']) {
+    ok(f.run(profile, 'service', 'status'));
+    const capture = JSON.parse(fs.readFileSync(f.env.MOCK_CAPTURE));
+    assert.deepEqual(capture.args, ['service', 'status']);
+    assert.equal(capture.env.XDG_STATE_HOME, path.join(f.team, 'state', profile));
+    assert.equal(capture.env.OPENCODE_CONFIG, f.configPath(profile));
+    assert.equal(capture.env.OPENCODE_CONFIG_DIR, path.join(f.team, 'config', profile, 'v2'));
+    assert.equal(capture.env.XDG_DATA_HOME, path.join(f.team, 'data', profile, 'data'));
+
+    const before = fs.readFileSync(f.env.MOCK_CAPTURE, 'utf8');
+    for (const args of [['pair', '--remote'], ['pair', '--remote', '--yes'], ['service', 'start'],
+      ['service', 'set', 'remote', 'true']]) {
+      const result = f.run(profile, ...args);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /managed service cutover/i);
+      assert.equal(fs.readFileSync(f.env.MOCK_CAPTURE, 'utf8'), before);
+    }
+  }
+});
+
 test('setup is idempotent; migration backs up configs only and rollback preserves native auth/sessions', (t) => {
   const f = fixture(t);
   const old = '{ "plugin": ["legacy"], "model": "old" }\n';

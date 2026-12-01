@@ -17,6 +17,37 @@ for current roles/storage and [validation](validation.md) for executed evidence.
   options can change that boundary. Project/system/Console configuration remains
   relevant; profile config and tool permissions are not an adversarial sandbox.
 
+### Native mobile pairing on 2.3.2
+
+`opencode-team best service status` and `opencode-team free service status`
+discover only the selected profile's native managed service; neither starts it.
+`stopped` means no ready managed service was discovered, **not** that no
+standalone server is using the database. Pairing and service changes remain
+disabled through Team until the cutover is qualified.
+
+- Use the existing database, configuration, and provider credentials for each
+  profile. Registration is profile-local, but the default loopback port is
+  shared by installations on the same channel. A cutover needs distinct
+  listener ports and must prevent new standalone starts (including BEST quota
+  commands that open a private server). Let old processes exit normally and
+  verify the database has no remaining writer before starting the managed
+  service: native recovery assumes the previous owners are gone. For rollback,
+  verify managed exit before reopening the database in standalone mode.
+- Disposable BEST-like and FREE-like loopback services ran simultaneously with
+  separate roots. Both loaded the configured Build model and Reviewer; native
+  pairing rejected unauthenticated requests, reused codes, and cross-profile
+  tokens. This did not qualify real provider accounts, the full Team workflow,
+  the public relay, or the iPhone app.
+- `pair --remote` exposes the profile service, not a single session. Native
+  OpenCode remembers consent, and enabling remote on an already running
+  service can restart it. Require explicit approval before public exposure;
+  never treat saved native consent as fresh approval. Keep the pairing link
+  and QR private. Redeeming a code yields a service-wide credential; removing
+  the tunnel does not revoke it. Rotating the service password revokes tokens.
+- The packaged Session Guard protects the full terminal composer, not the
+  mobile composer. Pairing does not add its pre-submit dialog or draft safety
+  to the iPhone app. A server-side prompt veto is not equivalent to that UI.
+
 ## Model selection and policies
 
 - Root `model` currently drops `#variant`; agent/command references retain it.
