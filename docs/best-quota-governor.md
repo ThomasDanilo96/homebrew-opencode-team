@@ -311,12 +311,30 @@ deduplicatore di prompt/file sulla base di queste sole evidenze. Cache-read elev
 non è di per sé spreco; nessuna riduzione di qualità grafica o copertura dei test.
 Il costo nativo zero non viene interpretato come quota zero.
 
-## Fallback Build per un incarico ordinario
+## Delega autonoma e fallback Build
 
-Nel candidato di sviluppo, iniziare un **nuovo messaggio di Build** con
+Con il Governor attivo, Build rimane su Sol e riceve nel contesto nativo
+la regola di delegare a General le implementazioni circoscritte e
+verificabili che può affidargli, senza prefissi o scelta del modello da
+parte dell'utente. Sol mantiene contratti, decisioni complesse,
+integrazione e review. Non vengono delegati per forza i ritocchi banali.
+Il Governor preferisce Go per le nuove deleghe General quando la quota
+è sana e ha margine; quando Go è sotto pressione, rivaluta i provider
+ammissibili, e se Go non è ammissibile considera Sol. Non cambia la
+rotta di un figlio già avviato. L'istruzione si aggiunge al contesto
+della richiesta, senza modificare le istruzioni scritte dall'utente.
+
+Verificato con 142 test quota e su OpenCode 2.3.2 arm64 con trasporto
+locale: un messaggio senza prefisso parte su Sol, il simulatore invoca
+General e la richiesta del figlio raggiunge Qwen con entrambe le quote
+disponibili. Il test dimostra l'integrazione, non con quale frequenza
+Sol delegherà o quale risparmio si avrà nelle chat reali.
+
+Come opzione separata, iniziare un **nuovo messaggio di Build** con
 `GO-OK:` autorizza Qwen3.7 Plus su Go per quel solo incarico, se Sol non è
-ammissibile. Esempio: `GO-OK: Correggi il formatter delle etichette senza
-cambiare la firma ed esegui i suoi test mirati.` Usarlo solo per lavoro
+ammissibile già all'avvio e non può coordinare una delega. Esempio:
+`GO-OK: Correggi il formatter delle etichette senza cambiare la firma ed
+esegui i suoi test mirati.` Usarlo solo per lavoro
 circoscritto, con risultato verificabile; non per sicurezza, architettura
 o diagnosi ambigue. La selezione modello della sessione resta quella
 originale. Sol rimane la prima scelta; una volta ammesso il turno resta

@@ -244,7 +244,8 @@ export async function quotaCLI(args, file, scope) {
     sources: state.sources, policy: { ...prediction.options, cooldownMs: 300000, hysteresisPercent: 5,
       ...(state.policy ?? { mode: 'monitor' }) }, runtime: state.runtime ?? null,
     days, models, recommended: decideQuota({ kind: 'coding', candidates, forecast: prediction,
-      previous: state.decisions.at(-1), options: state.policy }),
+      previous: state.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === 'general'),
+      options: state.policy, preferGoForGeneral: true }),
     routing: (() => {
       const last = state.decisions.filter(d => d.scope === 'routing').at(-1);
       const applied = Boolean((state.policy?.mode ?? 'monitor') === 'active'

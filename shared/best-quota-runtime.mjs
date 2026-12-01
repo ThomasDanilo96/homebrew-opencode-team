@@ -137,7 +137,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
     await refresh();
     const { data: inventory } = await ctx.model.list();
     const compaction = reserveRequest === 'compaction';
-    const bindings = compaction || buildFallback ? Object.fromEntries(await Promise.all(
+    const bindings = compaction || buildFallback || agent === 'general' ? Object.fromEntries(await Promise.all(
       [...new Set(models.map(value => value.provider))].map(async provider =>
       [provider, await subscription(ctx, provider)]))) : null;
     const goCertified = (await (bindings
@@ -184,6 +184,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
           prediction.providers[value.provider], reserved[value.provider]));
       const routing = { kind: kinds[agent] ?? 'coding', candidates,
         forecast: prediction,
+        preferGoForGeneral: agent === 'general',
         // A new Build execution may have different effort requirements. Provider
         // hysteresis must not pin yesterday's Medium over today's qualified High.
         previous: agent === 'build' ? undefined : current.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === agent),
@@ -497,6 +498,18 @@ export async function setupGovernor(ctx, dependencies = {}) {
     } finally {
       selectingCompactions.delete(key);
     }
+  }));
+  if (ctx.app.version === '2.3.2') await ctx.session.hook('context', guarded(async event => {
+    if (event.agent !== 'build' || event.model.providerID !== 'openai' || event.model.id !== 'gpt-6.2-sol'
+        || !Object.hasOwn(event.tools ?? {}, 'subagent') || !active(readQuotaState(file))) return;
+    const session = await ctx.session.get({ sessionID: event.sessionID });
+    if (!session || session.parentID) return;
+    event.system.push({ type: 'text', text: [
+      'BEST: Automatically delegate a bounded, ordinary implementation to General when it can replace your own direct work.',
+      'Give General exclusive file scope, the contract and focused acceptance tests; omit model overrides so the Governor chooses the subscription.',
+      'Do not ask the user to select a provider or supply a routing prefix. Keep architecture, ambiguous diagnoses, security-sensitive changes, integration and critical review on Sol.',
+      'Handle trivial edits directly. Do not duplicate delegated work or replay a partial execution on another provider; verify and integrate the result.',
+    ].join(' ') });
   }));
   // Resolve the actual request rather than overwriting the user's session model.
   // Unlike prompt admission, this native boundary also covers /goal synthetics.

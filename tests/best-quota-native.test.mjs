@@ -570,6 +570,45 @@ test('native V2 quota gates existing sessions and native children before local t
         effort.model,
         'automatic effort must not overwrite the session selection');
     }
+    await updateQuotaState(file, state => {
+      state.decisions = state.decisions.filter(d => d.candidate?.agent !== 'general');
+      for (const snapshot of state.snapshots.filter(s => s.provider === 'opencode-go')) {
+        snapshot.at = new Date().toISOString();
+        for (const window of Object.values(snapshot.windows)) window.used = 30;
+      }
+      return state;
+    });
+    const { data: ordinary } = await api('POST', '/api/session', {
+      title: 'Automatic ordinary delegation', agent: 'build', location: { directory: dir },
+    });
+    let sawOffload = false, goWorked = false;
+    respond = body => {
+      const user = body.messages.findLastIndex(m => m.role === 'user');
+      if (body.model === 'qwen3.7-plus') {
+        goWorked = true;
+        return { content: 'FORMATTER_TESTED' };
+      }
+      if (body.messages.slice(user + 1).some(m => m.role === 'tool')) return { content: 'FORMATTER_INTEGRATED' };
+      sawOffload = body.messages.some(m => m.role === 'system'
+        && JSON.stringify(m.content).includes('Automatically delegate a bounded, ordinary implementation to General'));
+      if (!sawOffload) return { content: 'NO_AUTOMATIC_DELEGATION_INSTRUCTIONS' };
+      return { tool_calls: [{ index: 0, id: 'formatter-delegation', type: 'function', function: { name: 'subagent',
+        arguments: JSON.stringify({ agent: 'general', description: 'Formatter implementation',
+          prompt: 'Implement within label formatter and run its focused test.', background: false }) } }] };
+    };
+    const beforeOrdinary = requests;
+    assert.equal(await prompt(ordinary.id, 'Fix the label formatter without changing its signature and run its focused test.'), 'succeeded');
+    assert.equal(sawOffload, true, 'the native Sol request must include the offload policy');
+    await settleDelegation(ordinary.id, beforeOrdinary + delegationRequests);
+    assert.equal(goWorked, true, 'the native General child must use Go with both subscriptions admissible');
+    await updateQuotaState(file, state => {
+      for (const snapshot of state.snapshots.filter(s => s.provider === 'opencode-go')) {
+        for (const window of Object.values(snapshot.windows)) window.used = 100;
+      }
+      return state;
+    });
+    respond = () => ({ content: 'EFFORT_DONE' });
+    t.diagnostic('PASS: ordinary unmarked Build request coordinates on Sol and the native General child dispatches to Go');
     const heldAt = Date.now();
     await updateQuotaState(file, state => {
       state.snapshots = state.snapshots.filter(s => s.provider !== 'openai').concat(

@@ -474,11 +474,12 @@ test('new General work uses Go with healthy margin even if OpenAI has more quota
   const f = await fixture(t);
   t.after(f.cleanup);
   for (const [id, goUsed, expected] of [['healthy', 30, 'opencode-go/qwen3.7-plus'],
-    ['tight', 90, 'openai/gpt-6.1-sol#medium'], ['empty', 100, 'openai/gpt-6.1-sol#medium']]) {
+    ['tight', 90, 'openai/gpt-6.1-sol#medium'], ['empty', 100, 'openai/gpt-6.1-sol#medium'],
+    ['different-account', 0, 'openai/gpt-6.1-sol#medium']]) {
     await updateQuotaState(f.file, state => {
-      state.decisions = [];
       const go = state.snapshots.find(s => s.provider === 'opencode-go');
       Object.values(go.windows).forEach(w => { w.used = goUsed; });
+      if (id === 'different-account') go.connection = 'b'.repeat(64);
       return state;
     });
     const event = { tool: 'subagent', id, sessionID: 'parent', input: { agent: 'general' } };

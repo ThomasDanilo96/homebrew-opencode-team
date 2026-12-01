@@ -446,7 +446,7 @@ export function reservedPercent(leases, provider, window) {
     total + (lease.provider === provider ? lease.percentByWindow?.[window] ?? lease.percent ?? 0 : 0), 0);
 }
 
-export function decideQuota({ kind, candidates, forecast: prediction, previous, now = Date.now(), options = {} }) {
+export function decideQuota({ kind, candidates, forecast: prediction, previous, now = Date.now(), options = {}, preferGoForGeneral = false }) {
   number(now, 'now');
   const at = iso(now);
   const block = reason => ({ blocked: true, reason, candidate: null, kind, at, switchedAt: previous?.switchedAt ?? null, estimatedTaskPercent: null });
@@ -502,16 +502,25 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
   // When pacing headroom is 0 for every provider (both under pressure), the
   // tie break goes to the provider with the most real remaining budget, so
   // regulation keeps routing instead of stalling; stable order is the last tie.
+  // General is the bounded implementation lane. Spend healthy Go allowance
+  // there before Sol; use normal quota scoring when Go is under pressure.
+  const isPreferredLane = candidate => preferGoForGeneral && kind === 'coding'
+    && candidate?.agent === 'general' && candidate.provider === 'opencode-go';
+  const preferGo = candidate => isPreferredLane(candidate)
+    && prediction.providers['opencode-go'].state === 'NORMAL' && score(candidate) > 0;
   const ordered = available.map((candidate, index) => ({ candidate, index, score: score(candidate), budget: budget(candidate) }))
-    .sort((a, b) => b.score - a.score || b.budget - a.budget || a.index - b.index);
+    .sort((a, b) => Number(preferGo(b.candidate)) - Number(preferGo(a.candidate))
+      || b.score - a.score || b.budget - a.budget || a.index - b.index);
   let selected = ordered[0].candidate;
   let reason = HIGH_RISK.includes(kind) ? 'high-risk-forces-openai' : kind === 'visual' ? 'visual-go-glm' : 'quota-headroom';
   const incumbent = available.find(candidate => candidate.provider === previous?.candidate?.provider && candidate.model === previous?.candidate?.model
     && candidate.agent === previous?.candidate?.agent);
   let priorSwitch = null;
   try { if (previous?.switchedAt) priorSwitch = timestamp(previous.switchedAt); } catch { /* Invalid prior state cannot pin a route. */ }
-  if (incumbent && selected !== incumbent && priorSwitch !== null && priorSwitch <= now
-      && (now - priorSwitch < cooldownMs || score(selected) - score(incumbent) < hysteresisPercent)) {
+  const goUnderPressure = isPreferredLane(incumbent) && !preferGo(incumbent);
+  if (incumbent && selected !== incumbent && priorSwitch !== null && priorSwitch <= now && !goUnderPressure
+      && (now - priorSwitch < cooldownMs
+        || (preferGo(selected) === preferGo(incumbent) && score(selected) - score(incumbent) < hysteresisPercent))) {
     selected = incumbent;
     reason = 'quota-hysteresis';
   }
