@@ -993,6 +993,26 @@ except BlockingIOError:
         self.assertEqual(caught.exception.snapshot_reason, "insufficient-space")
         self.assertFalse(caught.exception.published)
 
+    def test_snapshot_gzip_round_trip_and_old_keg_layout(self):
+        db = self.fixture()
+        db.execute("INSERT INTO history VALUES (?)", ("compressible" * 8000,))
+        db.commit()
+        maintenance.snapshot(self.db, self.state, "best")
+        directory = self.state / maintenance.SNAPSHOTS / "best"
+        entry = next(directory.iterdir())
+        original = (entry / "database.db").read_bytes()
+        maintenance.repack_snapshot(entry, "gzip", time.monotonic() + 30)
+        self.assertEqual({p.name for p in entry.iterdir()}, {"database.db.gz", "manifest.json"})
+        self.assertLess((entry / "database.db.gz").stat().st_size, len(original))
+        maintenance.verify_snapshot(entry)
+        maintenance.repack_snapshot(entry, "sqlite", time.monotonic() + 30)
+        self.assertEqual({p.name for p in entry.iterdir()}, {"database.db", "manifest.json"})
+        self.assertEqual((entry / "database.db").read_bytes(), original)
+        with contextlib.closing(sqlite3.connect(entry / "database.db")) as restored:
+            self.assertEqual(restored.execute("PRAGMA quick_check").fetchall(), [("ok",)])
+            self.assertIn(("compressible" * 8000,), restored.execute("SELECT value FROM history"))
+        db.close()
+
     def test_locked_snapshot_recovers_only_owned_unpublished_residues(self):
         self.fixture().close()
         maintenance.snapshot(self.db, self.state, "best")

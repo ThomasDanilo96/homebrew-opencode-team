@@ -236,12 +236,18 @@ test('runtime coverage requires every discovered process and location, rejects r
     } };
   const state = { runtime: { instances: [receipt] } }, inventory = [{ pid: 123, startedAt: new Date(now - 1000).toISOString() }];
   assert.equal(runtimeCoverage(state, file, scope, inventory, now).status, 'PASS');
+  const retired = { ...receipt, instanceID: 'retired-location',
+    configuration: { ...receipt.configuration, location: '/retired' }, unloadedAt: at };
+  const mixed = extra => ({ runtime: { instances: [receipt, { ...retired, ...extra }] } });
+  assert.deepEqual(runtimeCoverage(mixed({}), file, scope, inventory, now).instanceIDs, ['one']);
   const cases = [
     { runtime: { instances: [{ ...receipt, origin: 'INJECTED_TEST' }] } },
     { runtime: { instances: [{ ...receipt, unloadedAt: at }] } },
     { runtime: { instances: [receipt, { ...receipt, instanceID: 'two', configuration: { ...receipt.configuration, location: '/other' }, callbacks: {} }] } },
-    { runtime: { instances: [receipt, { ...receipt, instanceID: 'retired-location',
-      configuration: { ...receipt.configuration, location: '/retired' }, unloadedAt: at }] } },
+    mixed({ unloadedAt: new Date(now + 1).toISOString() }),
+    mixed({ unloadedAt: new Date(now - 1).toISOString() }),
+    mixed({ origin: 'INJECTED_TEST' }),
+    mixed({ registeredAt: undefined }),
   ];
   for (const value of cases) assert.equal(runtimeCoverage(value, file, scope, inventory, now).status, 'BLOCKED');
   assert.equal(runtimeCoverage(state, file, scope, [...inventory, { pid: 456, startedAt: at }], now).status, 'BLOCKED');
