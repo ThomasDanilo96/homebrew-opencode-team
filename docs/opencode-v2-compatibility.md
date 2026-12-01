@@ -65,9 +65,24 @@ On 2.3.2, a [server command][handoff-command-api] can advertise a name and run
 without calling a model, but `session.command` returns `204 No Content`: it has
 no report result or clipboard acknowledgment. Plugin RPC can return the report
 to a client that implements that flow; the [official iPhone app][handoff-mobile]
-does not document a plugin UI or clipboard callback for it. The
+does not document a plugin UI or clipboard callback for it. This is the native
+App Store companion, not the responsive OpenCode web UI. The
+`Panel.mobile` option changes how an **already loaded** GUI panel renders on a
+narrow screen; it does not load external GUI plugins. At the 2.3.2 pin the
+[web host runs built-ins only][handoff-web-host], and the
 [experimental Desktop GUI API][handoff-desktop] loads plugins from Desktop's
-own service, not from a connected remote Team service.
+own service, not from a connected remote Team service. No test ran against a
+physical iPhone.
+
+The native session export reads session metadata and messages for a JSON
+transcript download; it does not call AI Handoff or provide a clipboard receipt.
+Experimental **local artifacts** can carry Markdown and JSON outside the
+transcript. On a disposable loopback instance of the packaged 2.3.2 runtime,
+the artifact API returned exact fixture bytes with authentication (`200`) and
+refused anonymous reads (`401`); no session was created. However, the
+[built-in viewer's Copy action][handoff-artifact-copy] only writes locally and
+shows a toast. It sends no receipt to the server or plugin. A successful
+artifact read, preview, or download must not advance the checkpoint.
 
 Do not use a synthetic message as an output channel: `resume: false` stops
 the immediate wake but still puts the report in the session inbox, where a
@@ -77,7 +92,9 @@ before the server advances that report's checkpoint.
 
 [handoff-command-api]: https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/server/src/handlers/session.ts#L326-L358
 [handoff-mobile]: https://opencode.ai/mobile
+[handoff-web-host]: https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/app/src/runtime/plugin/root.tsx#L43-L67
 [handoff-desktop]: https://opencode.ai/v2/docs/build/plugins/gui#where-gui-entries-load
+[handoff-artifact-copy]: https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/gui-plugins/src/file/artifact-toolbar.tsx#L53-L61
 
 ## Model selection and policies
 
