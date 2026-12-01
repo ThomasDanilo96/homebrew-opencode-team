@@ -443,6 +443,51 @@ test('account change, OpenAI API-key channel and unqualified runtime cannot reus
   await assert.rejects(f.hooks['model.request'](event), /BEST_QUOTA_BLOCKED/);
 });
 
+test('active Sol Build receives automatic offloading instructions without a user prefix', async t => {
+  const f = await fixture(t, 'active', { certified: true }, undefined, undefined, '2.3.2');
+  t.after(f.cleanup);
+  f.ctx.session.get = async () => ({ agent: 'build' });
+  const request = () => ({ sessionID: 'normal-chat', agent: 'build', model: { providerID: 'openai', id: 'gpt-6.2-sol' },
+    system: [{ type: 'text', text: 'Personal instructions' }], tools: { subagent: {} },
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'Fix the label formatter and test it.' }] }] });
+  const root = request();
+  await f.hooks.context(root);
+  assert.equal(root.system[0].text, 'Personal instructions');
+  assert.match(root.system[1].text, /General/);
+  assert.doesNotMatch(root.system[1].text, /GO-OK/);
+  for (const event of [{ ...request(), agent: 'reviewer' }, { ...request(), tools: {} }]) {
+    await f.hooks.context(event);
+    assert.equal(event.system.length, 1);
+  }
+  f.ctx.session.get = async () => ({ parentID: 'parent' });
+  const child = request();
+  await f.hooks.context(child);
+  assert.equal(child.system.length, 1);
+  await updateQuotaState(f.file, s => { s.policy.mode = 'monitor'; return s; });
+  f.ctx.session.get = async () => ({ agent: 'build' });
+  const monitor = request();
+  await f.hooks.context(monitor);
+  assert.equal(monitor.system.length, 1);
+});
+
+test('new General work uses Go with healthy margin even if OpenAI has more quota', async t => {
+  const f = await fixture(t);
+  t.after(f.cleanup);
+  for (const [id, goUsed, expected] of [['healthy', 30, 'opencode-go/qwen3.7-plus'],
+    ['tight', 90, 'openai/gpt-6.1-sol#medium'], ['empty', 100, 'openai/gpt-6.1-sol#medium']]) {
+    await updateQuotaState(f.file, state => {
+      state.decisions = [];
+      const go = state.snapshots.find(s => s.provider === 'opencode-go');
+      Object.values(go.windows).forEach(w => { w.used = goUsed; });
+      return state;
+    });
+    const event = { tool: 'subagent', id, sessionID: 'parent', input: { agent: 'general' } };
+    await f.tools['execute.before'](event);
+    assert.equal(event.input.model, expected, id);
+    await f.tools['execute.after'](event);
+  }
+});
+
 test('dispatch admissions do not overwrite General routing cooldown', async t => {
   const f = await fixture(t);
   const first = { tool: 'subagent', id: 'one', sessionID: 'parent', input: { agent: 'general' } };
