@@ -50,7 +50,7 @@ and `LICENSE` are checked out: no ECC agents, hooks, plugins or orchestrator.
 `doctor` checks local versions/dependencies/config, not auth, model requests or
 MCP connectivity.
 
-### Automatic macOS maintenance
+### Automatic maintenance
 
 On macOS, normal `setup` and the first Team launch with stale or absent
 scheduling reconcile one native LaunchAgent at **04:15 daily** without
@@ -58,6 +58,16 @@ starting a run. Homebrew's install sandbox does not configure the login
 LaunchAgent. The job follows the
 stable Homebrew `opt` path. `launchd` coalesces sleep-missed intervals on wake;
 an interval missed while shut down or logged out is not replayed.
+On Linux arm64 and x64 (glibc), normal `setup` and the first Team launch
+reconcile `opencode-team-maintenance.timer` with a reachable `systemd --user`
+manager, under the default home directory and Team roots. The timer uses the
+same stable `opt` script and **04:15 local time**. `Persistent=true` catches up
+a missed interval when the user manager returns; Team does not enable linger,
+install a system service, or use a cron fallback. View logs with
+`journalctl --user -u opencode-team-maintenance.service`. `cleanup status` reports
+an unavailable user manager; manual `cleanup run` remains available. Serena log
+cleanup skips if `zsh` or the open-file probe is unavailable.
+
 Session retention is **report-only**:
 old age alone is not sufficient; pending work, execution claims, family/fork
 dependencies and uncertain state protect sessions. Counts are informational, not
@@ -125,6 +135,11 @@ Outside the backup directory, the maintenance launcher prunes only unopened Sere
 30 days inside the BEST and FREE state roots. Uncertain process/path checks
 skip deletion. Docker, Chrome, global Serena state, tool output, project
 snapshots, runtime kegs and unclassified temporary files are not targets.
+The maintenance lock also permits retirement of private, unpublished receipt
+staging files; published receipts are preserved. The release builder removes its
+own scratch checkout, dependencies and binaries on exit and publishes only the
+runtime archive and lock. The login scheduler cannot infer ownership or retirement
+of ad-hoc development directories or package-manager caches.
 
 ```sh
 opencode-team cleanup status

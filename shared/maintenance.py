@@ -21,6 +21,7 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -731,13 +732,45 @@ def run_command(args, timeout):
     return output
 
 
-def cache_cleanup(dry_run):
-    args = ["/bin/zsh", str(Path(__file__).absolute().with_name("disk-cleanup.sh")),
+RECEIPT_TEMP_PREFIX = ".maintenance-receipt-"
+
+
+def retire_receipt_staging(state, dry_run):
+    """Only callers holding the maintenance lock may retire receipt staging."""
+    count = reclaimed = 0
+    for path in state.iterdir():
+        if not re.fullmatch(re.escape(RECEIPT_TEMP_PREFIX) + r"[a-z0-9_]{8}", path.name):
+            continue
+        try:
+            path = safe_path(path, private=True)
+            size = path.stat().st_size
+        except ValueError:
+            continue
+        count += 1
+        if not dry_run:
+            path.unlink()
+            reclaimed += size
+        if count == 64:
+            break
+    if count and not dry_run:
+        sync_directory(state, private=False)
+    return count, reclaimed
+
+
+def cache_cleanup(dry_run, state=None):
+    pending, receipt_bytes = retire_receipt_staging(state, dry_run) if state else (0, 0)
+    summary = {"status": "dry-run" if dry_run else "ok", "receipt_staging_files": pending,
+               "receipt_staging_reclaimed_bytes": receipt_bytes}
+    zsh = shutil.which("zsh") if sys.platform.startswith("linux") else "/bin/zsh"
+    if not zsh:
+        return {**summary, "candidate_bytes": 0,
+                "reclaimed_bytes": 0, "skipped": 1, "reason": "zsh-unavailable"}
+    args = [zsh, str(Path(__file__).absolute().with_name("disk-cleanup.sh")),
             "--team-only"]
     if dry_run:
         args.append("--dry-run")
     output = run_command(args, timeout=300)
-    return {"status": "dry-run" if dry_run else "ok",
+    return {**summary,
             "candidate_bytes": sum(map(int, re.findall(r"\bcandidate_bytes=(\d+)", output))),
             "reclaimed_bytes": sum(map(int, re.findall(r"\breclaimed_bytes=(\d+)", output))),
             "skipped": sum(line.startswith("SKIP ") for line in output.splitlines())}
@@ -745,7 +778,7 @@ def cache_cleanup(dry_run):
 
 def save_receipt(state, origin, receipt):
     destination = safe_path(state / f"last-{origin}.json", private=True)
-    fd, temporary = tempfile.mkstemp(prefix=".maintenance-receipt-", dir=state)
+    fd, temporary = tempfile.mkstemp(prefix=RECEIPT_TEMP_PREFIX, dir=state)
     try:
         with os.fdopen(fd, "w") as stream:
             json.dump(receipt, stream, sort_keys=True)
@@ -858,7 +891,7 @@ def main(argv=None):
                     task(profile + ".snapshot", snapshot, database, state, profile, args.timeout, True,
                          snapshot=True)
                 task(profile + ".reclaim", reclaim, database, args.dry_run)
-            task("caches", cache_cleanup, args.dry_run)
+            task("caches", cache_cleanup, args.dry_run, state)
             task("updates", update_check, args.dry_run)
             if not args.dry_run:
                 receipt = {**identity, "started_at": started_at_run,

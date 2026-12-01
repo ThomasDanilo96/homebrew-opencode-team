@@ -11,26 +11,31 @@ esac
 [[ "$(bun --version)" == 1.4.4 ]]
 mkdir "$output"
 output="$(cd "$output" && pwd -P)"
+# Publish only the archive and lock. The exact scratch tree belongs to this
+# invocation; a failed build must not leave a second upstream checkout behind.
+scratch="$(mktemp -d "$output/.build.XXXXXX")"
+trap 'cd "$output"; rm -rf -- "$scratch"' EXIT
 upstream=c0ad18b402eb2827fc1ee71c171b1177b3fc02d1
 version=2.3.2
 source_sha=cb6486bf0e8a5fb49b5367beca7685e45f311bfe2a38b2ad15c6a3e3bdcf8bc9
 patch="$root/patches/opencode-v$version-tui-prompt-admission.patch"
 curl --fail --silent --show-error --location --proto '=https' --max-time 180 \
-  "https://codeload.github.com/anomalyco/opencode/tar.gz/$upstream" -o "$output/source.tar.gz"
-(cd "$output" && printf '%s  source.tar.gz\n' "$source_sha" | shasum -a 256 -c -)
-mkdir "$output/source"
-tar -xzf "$output/source.tar.gz" --strip-components=1 -C "$output/source"
-cd "$output/source"
+  "https://codeload.github.com/anomalyco/opencode/tar.gz/$upstream" -o "$scratch/source.tar.gz"
+(cd "$scratch" && printf '%s  source.tar.gz\n' "$source_sha" | shasum -a 256 -c -)
+mkdir "$scratch/source"
+tar -xzf "$scratch/source.tar.gz" --strip-components=1 -C "$scratch/source"
+cd "$scratch/source"
 git apply --check "$patch"
 git apply "$patch"
 bun install --frozen-lockfile --linker hoisted
 OPENCODE_VERSION="$version" OPENCODE_TARGET="$target" bun run --cwd packages/cli build \
-  --skip-install --outdir="$output/build"
-python3 - "$output" "$target" "$version" "$upstream" "$patch" <<'PY'
+  --skip-install --outdir="$scratch/build"
+python3 - "$scratch" "$output" "$target" "$version" "$upstream" "$patch" <<'PY'
 import gzip, hashlib, io, json, pathlib, sys, tarfile
 
-root, target, version, upstream, patch = sys.argv[1:]
+root, output, target, version, upstream, patch = sys.argv[1:]
 root = pathlib.Path(root)
+output = pathlib.Path(output)
 platform, arch = target.split("-")[:2]
 binary = root / "build" / f"cli-{target}" / "bin" / "opencode"
 with binary.open("rb") as handle:
@@ -51,5 +56,7 @@ with archive.open("xb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb
 with archive.open("rb") as handle:
     asset = {"sha256": hashlib.file_digest(handle, "sha256").hexdigest(), "bytes": archive.stat().st_size}
 (root / "runtime-lock.json").write_text(json.dumps({target: asset}, indent=2) + "\n")
-print(archive)
+archive.rename(output / archive.name)
+(root / "runtime-lock.json").rename(output / "runtime-lock.json")
+print(output / archive.name)
 PY

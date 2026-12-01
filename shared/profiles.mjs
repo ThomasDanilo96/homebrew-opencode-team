@@ -692,10 +692,124 @@ function locked(action) {
   try { fs.writeFileSync(fd, String(process.pid)); recover(); action(); }
   finally { fs.closeSync(fd); fs.unlinkSync(lock); }
 }
+function cleanupSystemd(action, automatic) {
+  const quiet = automatic === 'launch';
+  if (teamHome) {
+    if (automatic || action === 'status') return;
+    fail('Linux scheduling requires the default Team root');
+  }
+  const timer = 'opencode-team-maintenance.timer';
+  const service = 'opencode-team-maintenance.service';
+  const directory = path.join(home, '.config/systemd/user');
+  const marker = path.join(roots.state, 'cleanup-systemd.json');
+  const own = file => {
+    safe(file);
+    if (!fs.existsSync(file)) return;
+    const info = fs.statSync(file);
+    if (info.uid !== process.getuid() || info.nlink !== 1 || info.mode & 0o022) fail(`Refusing unsafe file: ${file}`);
+  };
+  own(marker);
+  const state = fs.existsSync(marker) ? JSON.parse(fs.readFileSync(marker, 'utf8')) : null;
+  if (state && (typeof state.enabled !== 'boolean' || !state.units || typeof state.units !== 'object')) fail('Invalid systemd ownership receipt');
+  if (automatic && state?.enabled === false) return;
+  const files = [service, timer];
+  for (const name of files) {
+    const file = path.join(directory, name);
+    own(file);
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') !== state?.units[name]) fail(`Refusing modified or unowned unit: ${file}`);
+  }
+  const assets = packaged && action === 'enable' ? persistedAssetRoot() : packageRoot;
+  const quote = value => {
+    if (/[\x00-\x1f\x7f]/.test(value)) fail('Unsupported characters in systemd path');
+    return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
+  };
+  const brewBin = packaged ? path.resolve(assets, '../../..', 'bin') + ':' : '';
+  const units = {
+    [service]: `[Unit]\nDescription=OpenCode Team maintenance\n[Service]\nType=oneshot\nExecStart=:/usr/bin/python3 -B ${quote(path.join(assets, 'shared/maintenance.py'))} --scheduled\nUnsetEnvironment=OPENCODE_TEAM_HOME\nEnvironment=${quote('HOME=' + home)} ${quote('PATH=' + brewBin + '/usr/local/bin:/usr/bin:/bin')}\nTimeoutStartSec=15min\n`,
+    [timer]: '[Unit]\nDescription=Daily OpenCode Team maintenance\n[Timer]\nOnCalendar=*-*-* 04:15:00\nAccuracySec=1s\nPersistent=true\n[Install]\nWantedBy=timers.target\n',
+  };
+  const changed = files.filter(name => state?.units[name] !== units[name] || !fs.existsSync(path.join(directory, name)));
+  if (quiet && state?.enabled && state.ready && !changed.length) return;
+  const systemctl = '/usr/bin/systemctl';
+  const options = { encoding: 'utf8', timeout: 15000 };
+  const manager = spawnSync(systemctl, ['--user', 'show', '--property=Version', '--value'], options);
+  if (manager.error || manager.status !== 0 || !manager.stdout.trim()) {
+    if (automatic || action === 'status') {
+      if (!quiet) console.log('Cleanup scheduling unavailable: no systemd user manager.');
+      if (action === 'status') cleanupReceipts();
+      return;
+    }
+    fail('Cleanup scheduling requires a reachable systemd user manager');
+  }
+  const inspect = (name, expected = state?.units) => {
+    const result = spawnSync(systemctl, ['--user', 'show',
+      '--property=LoadState,FragmentPath,DropInPaths,ActiveState,UnitFileState', name], options);
+    const fields = Object.fromEntries((result.stdout ?? '').trim().split('\n').map(line => {
+      const i = line.indexOf('=');
+      return [line.slice(0, i), line.slice(i + 1)];
+    }));
+    if (result.error || (result.status !== 0 && !(result.status === 1 && fields.LoadState === 'not-found'))) fail(`Cannot inspect user unit: ${name}`);
+    if (fields.LoadState !== 'not-found' && (fields.LoadState !== 'loaded' || fields.DropInPaths ||
+        fields.FragmentPath !== path.join(directory, name) || !expected?.[name])) {
+      fail(`Refusing foreign or overridden user unit: ${name}`);
+    }
+    return fields;
+  };
+  const loaded = files.map(name => inspect(name));
+  if (action === 'status') {
+    console.log(`Cleanup ${state?.enabled ? 'enabled' : 'disabled'} (preference); timer ${loaded[1].ActiveState ?? 'not loaded'}.`);
+    if (state?.enabled) console.log('Schedule: 04:15 local time (systemd user timer).');
+    cleanupReceipts();
+    return;
+  }
+  const run = (...args) => command(systemctl, ['--user', ...args], options);
+  if (action === 'disable' || action === 'uninstall') {
+    atomicWrite(marker, json({ enabled: false, units: state?.units ?? {} }));
+    if (loaded[1].LoadState !== 'not-found') run('disable', '--now', timer);
+    for (const name of files) if (fs.existsSync(path.join(directory, name))) fs.unlinkSync(path.join(directory, name));
+    if (loaded.some(item => item.LoadState !== 'not-found')) run('daemon-reload');
+    console.log('Cleanup disabled; running maintenance and profile services were not stopped.');
+    return;
+  }
+  if (changed.length || !state?.ready) {
+    // Keep an exact receipt even when activation fails, so a later launch can retry.
+    atomicWrite(marker, json({ enabled: true, units, ready: false }));
+    try {
+      for (const name of changed) atomicWrite(path.join(directory, name), units[name]);
+    } catch (error) {
+      for (const name of changed) {
+        const file = path.join(directory, name);
+        if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== units[name]) continue;
+        if (state?.units[name]) atomicWrite(file, state.units[name]);
+        else fs.unlinkSync(file);
+      }
+      atomicWrite(marker, json(state ?? { enabled: true, units: {}, ready: false }));
+      throw error;
+    }
+    run('daemon-reload');
+    for (const name of files) if (inspect(name, units).LoadState !== 'loaded') fail(`User unit not found after reload: ${name}`);
+  }
+  run('enable', '--now', timer);
+  if (changed.length || !state?.ready) atomicWrite(marker, json({ enabled: true, units, ready: true }));
+  if (!quiet) console.log('Maintenance enabled: systemd user timer at 04:15.');
+}
+function cleanupReceipts() {
+  for (const origin of ['scheduled', 'manual']) {
+    const receipt = path.join(roots.state, 'maintenance', `last-${origin}.json`);
+    safe(receipt);
+    if (!fs.existsSync(receipt)) {
+      console.log(`Last ${origin}: no completed run recorded.`);
+      continue;
+    }
+    const run = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+    const tasks = Object.entries(run.tasks).map(([name, task]) => `${name}=${task.status}`).join(', ');
+    console.log(`Last ${origin}: ${run.finished_at} — ${run.status} (exit ${run.exit_code}); ${tasks}.`);
+  }
+}
 function cleanup(action, automatic = false) {
   const quiet = automatic === 'launch';
   if (!['enable', 'disable', 'uninstall', 'status', 'run', 'dry-run'].includes(action)) fail('Expected cleanup enable, disable, uninstall, status, run or dry-run');
-  if (process.platform !== 'darwin') { console.log('Cleanup skipped: macOS only.'); return; }
+  if (!['darwin', 'linux'].includes(process.platform)) { console.log('Cleanup scheduler unsupported.'); return; }
   if (action === 'run' || action === 'dry-run') {
     const result = spawnSync('/usr/bin/python3', [path.join(packageRoot, 'shared/maintenance.py'),
        ...(action === 'dry-run' ? ['--dry-run'] : [])], { stdio: 'inherit', timeout: 900000 });
@@ -712,6 +826,7 @@ function cleanup(action, automatic = false) {
     }
     fail('Cleanup scheduling requires the login user HOME; custom OPENCODE_TEAM_HOME needs explicit cleanup enable');
   }
+  if (process.platform === 'linux') return cleanupSystemd(action, automatic);
   const label = 'io.opencode-team.safe-caches';
   const plist = path.join(home, 'Library/LaunchAgents', `${label}.plist`);
   const marker = path.join(roots.state, 'cleanup.json');
@@ -750,17 +865,7 @@ function cleanup(action, automatic = false) {
       const last = /^\s*last exit code = (-?\d+)\s*$/m.exec(result.stdout)?.[1];
       console.log(`Schedule: 04:15 local time; launchd last exit: ${last ?? 'not recorded'}.`);
     }
-    for (const origin of ['scheduled', 'manual']) {
-      const receipt = path.join(roots.state, 'maintenance', `last-${origin}.json`);
-      safe(receipt);
-      if (!fs.existsSync(receipt)) {
-        console.log(`Last ${origin}: no completed run recorded.`);
-        continue;
-      }
-      const run = JSON.parse(fs.readFileSync(receipt, 'utf8'));
-      const tasks = Object.entries(run.tasks).map(([name, task]) => `${name}=${task.status}`).join(', ');
-      console.log(`Last ${origin}: ${run.finished_at} — ${run.status} (exit ${run.exit_code}); ${tasks}.`);
-    }
+    cleanupReceipts();
     return;
   }
   if (action === 'disable' || action === 'uninstall') {
@@ -921,9 +1026,12 @@ function launch(profile, args) {
   if (!serviceStatus) repairKegReferences(profile);
   checkIdle();
   if (managedService(profile) !== managed) fail('Profile service mode changed; retry');
-  if (process.platform === 'darwin' && !teamHome &&
+  if (['darwin', 'linux'].includes(process.platform) && !teamHome &&
       (!args.length || ['run', 'mini', '-s', '--session', '-c', '--continue'].includes(args[0]))) {
-    try { cleanup('enable', 'launch'); }
+    try {
+      if (process.platform === 'linux') locked(() => cleanup('enable', 'launch'));
+      else cleanup('enable', 'launch');
+    }
     catch (error) { console.warn(`Maintenance not reconciled: ${error.message}`); }
   }
   const nativeArgs = [...args];
@@ -1049,8 +1157,7 @@ try {
       locked(() => legacyRetire(args[1]));
     }
     else if (args.length === 1) {
-      if (process.platform !== 'darwin' || ['status', 'dry-run'].includes(args[0])) cleanup(args[0]);
-      else if (args[0] === 'run') cleanup(args[0]);
+      if (!['darwin', 'linux'].includes(process.platform) || ['status', 'dry-run', 'run'].includes(args[0])) cleanup(args[0]);
       else locked(() => cleanup(args[0]));
     }
     else fail(`Unknown cleanup subcommand: cleanup ${args.join(' ')}. Use --help for supported subcommands.`);
