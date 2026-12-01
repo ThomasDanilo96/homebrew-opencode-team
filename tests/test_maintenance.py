@@ -880,7 +880,7 @@ except BlockingIOError:
     def test_snapshot_error_report_includes_phase_reason_elapsed_budget(self):
         db = self.fixture()
 
-        def fail_snapshot(path, state, profile, budget=30):
+        def fail_snapshot(path, state, profile, budget=30, compress=False):
             raise TimeoutError("backup-deadline")
 
         output = io.StringIO()
@@ -1011,6 +1011,27 @@ except BlockingIOError:
         with contextlib.closing(sqlite3.connect(entry / "database.db")) as restored:
             self.assertEqual(restored.execute("PRAGMA quick_check").fetchall(), [("ok",)])
             self.assertIn(("compressible" * 8000,), restored.execute("SELECT value FROM history"))
+        with mock.patch.object(maintenance, "check_snapshot_sqlite", wraps=maintenance.check_snapshot_sqlite) as check:
+            check.side_effect = [None, ValueError("fixture-restore-check")]
+            with self.assertRaisesRegex(ValueError, "fixture-restore-check"):
+                maintenance.repack_snapshot(entry, "gzip", time.monotonic() + 30)
+        self.assertEqual((entry / "database.db").read_bytes(), original)
+        self.assertFalse((entry / "database.db.gz").exists())
+        db.close()
+
+    def test_compressed_publication_rotates_legacy_and_compressed_snapshots(self):
+        db = self.fixture()
+        directory = self.state / maintenance.SNAPSHOTS / "best"
+        maintenance.snapshot(self.db, self.state, "best")
+        for i in range(4):
+            db.execute("INSERT INTO history VALUES (?)", (str(i) * 20000,))
+            db.commit()
+            result = maintenance.snapshot(self.db, self.state, "best", compress=True)
+            self.assertEqual(result["status"], "created")
+            self.assertLess(result["snapshot_stored_bytes"], result["snapshot_bytes"])
+        self.assertEqual(len(list(directory.glob("*/database.db.gz"))), 3)
+        self.assertEqual(len(list(directory.iterdir())), 3)
+        self.assertEqual(maintenance.snapshot(self.db, self.state, "best", compress=True)["status"], "unchanged")
         db.close()
 
     def test_locked_snapshot_recovers_only_owned_unpublished_residues(self):
@@ -1262,7 +1283,7 @@ except BlockingIOError:
         db.close()
         captured = []
 
-        def spy_snapshot(path, state, profile, budget=30):
+        def spy_snapshot(path, state, profile, budget=30, compress=False):
             captured.append(budget)
             return {"status": "missing"}
 
@@ -1278,7 +1299,7 @@ except BlockingIOError:
         db = self.fixture()
         captured = []
 
-        def fail_snapshot(path, state, profile, budget=30):
+        def fail_snapshot(path, state, profile, budget=30, compress=False):
             captured.append(budget)
             raise TimeoutError("backup-deadline")
 
@@ -1298,7 +1319,7 @@ except BlockingIOError:
     def test_main_timeout_default_240_when_not_specified(self):
         captured = []
 
-        def fail_snapshot(path, state, profile, budget=30):
+        def fail_snapshot(path, state, profile, budget=30, compress=False):
             captured.append(budget)
             raise TimeoutError("backup-deadline")
 

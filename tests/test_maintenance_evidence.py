@@ -1,4 +1,5 @@
 import base64
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -22,6 +23,7 @@ for name in ("HOME", "OPENCODE_TEAM_HOME", "TMPDIR"):
         raise RuntimeError("Test environment escapes isolated staging")
 SPEC = importlib.util.spec_from_file_location("maintenance_evidence", ROOT / "shared/maintenance_evidence.py")
 evidence = importlib.util.module_from_spec(SPEC)
+sys.path.insert(0, str(ROOT / "shared"))
 SPEC.loader.exec_module(evidence)
 
 
@@ -72,6 +74,19 @@ class EvidenceTests(unittest.TestCase):
         target = self.root / "baseline.json"
         self.assertEqual(evidence.main(["baseline", "--output", str(target)]), 0)
         return target
+
+    def test_compressed_snapshot_evidence_checks_the_restored_database(self):
+        entry = self.create_snapshot("best", "d")
+        db = entry / "database.db"
+        compressed = entry / "database.db.gz"
+        compressed.write_bytes(gzip.compress(db.read_bytes()))
+        compressed.chmod(0o600)
+        db.unlink()
+        observed = evidence.snapshot_evidence(self.snapshots)
+        self.assertEqual(observed["entries"][f"best/{entry.name}"]["quick_check"], "ok")
+        compressed.write_bytes(gzip.compress(b"not the verified database"))
+        with self.assertRaisesRegex(ValueError, "checksum-mismatch"):
+            evidence.snapshot_evidence(self.snapshots)
 
     def append_run(self, task_changes=None, **changes):
         now = datetime.now(timezone.utc)

@@ -10,6 +10,7 @@ import codecs
 import contextlib
 import errno
 import fcntl
+import gzip
 import hashlib
 import json
 import math
@@ -38,7 +39,7 @@ def reason_label(error):
     if len(error.args) == 1 and error.args[0] in (
             "backup-deadline", "checksum-deadline", "logical-checksum-deadline",
             "snapshot-publish-deadline", "snapshot-retention-deadline",
-            "snapshot-recovery-deadline",
+            "snapshot-recovery-deadline", "snapshot-codec-deadline", "snapshot-not-standalone",
             "integrity-check-failed", "invalid-manifest", "checksum-mismatch",
             "profile-mismatch", "rowid-fully-shadowed", "insufficient-space",
             "symlink", "not-directory", "not-safe-regular-file", "not-owned",
@@ -308,6 +309,35 @@ def logical_checksum(connection, deadline=None):
     return digest.hexdigest()
 
 
+def check_gzip(path, expected, deadline, output=None):
+    digest = hashlib.sha256()
+    remaining = shutil.disk_usage(output.parent).free - 1024 * 1024 if output else 0
+    with gzip.open(safe_path(path, private=True), "rb") as source, contextlib.ExitStack() as stack:
+        target = stack.enter_context(os.fdopen(os.open(
+            output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")) if output else None
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError("checksum-deadline")
+            digest.update(block)
+            if target:
+                remaining -= len(block)
+                if remaining < 0:
+                    raise OSError("insufficient-space")
+                target.write(block)
+        if digest.hexdigest() != expected:
+            raise ValueError("checksum-mismatch")
+        if target:
+            target.flush()
+            os.fsync(target.fileno())
+
+
+def check_snapshot_sqlite(database, deadline):
+    with connect(database, immutable=True) as connection:
+        if deadline is not None:
+            connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
+        quick_check(connection)
+
+
 def verify_snapshot(directory, deadline=None):
     directory = safe_path(directory, directory=True, private=True)
     manifest_path = safe_path(directory / "manifest.json", private=True)
@@ -319,12 +349,19 @@ def verify_snapshot(directory, deadline=None):
                    for key in ("sha256", "logical_sha256"))):
         raise ValueError("invalid-manifest")
     database = safe_path(directory / "database.db", private=True)
-    if checksum(database, deadline) != manifest["sha256"]:
-        raise ValueError("checksum-mismatch")
-    with connect(database) as connection:
-        if deadline is not None:
-            connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
-        quick_check(connection)
+    compressed = safe_path(directory / "database.db.gz", private=True)
+    if any((directory / (database.name + suffix)).exists()
+           or (directory / (database.name + suffix)).is_symlink()
+           for suffix in ("-wal", "-shm", "-journal")):
+        raise ValueError("snapshot-not-standalone")
+    if database.exists() or not compressed.exists():
+        if checksum(database, deadline) != manifest["sha256"]:
+            raise ValueError("checksum-mismatch")
+        check_snapshot_sqlite(database, deadline)
+    if compressed.exists():
+        # A gzip payload is published only after a byte-identical SQLite
+        # restore passed quick_check. Revalidate every decoded byte on read.
+        check_gzip(compressed, manifest["sha256"], deadline)
     return manifest
 
 
@@ -343,7 +380,7 @@ def remove_retired_snapshot(directory):
     if not re.fullmatch(r"\.retired-" + SNAPSHOT_NAME, directory.name):
         raise ValueError("not-retired-snapshot")
     children = list(directory.iterdir())
-    if not {child.name for child in children} <= {"database.db", "manifest.json"}:
+    if not {child.name for child in children} <= {"database.db", "database.db.gz", "manifest.json"}:
         raise ValueError("unexpected-snapshot-files")
     for child in children:
         safe_path(child, private=True)
@@ -361,7 +398,7 @@ def remove_pending_snapshot(directory):
         directory = safe_path(directory, directory=True, private=True)
         children = list(directory.iterdir())
         if not {child.name for child in children} <= {
-            "database.db", "database.db-journal", "database.db-wal",
+            "database.db", "database.db.gz", "database.db-journal", "database.db-wal",
             "database.db-shm", "manifest.json",
         }:
             return None
@@ -374,7 +411,48 @@ def remove_pending_snapshot(directory):
     return size
 
 
-def snapshot(path, state, profile, budget=30):
+def repack_snapshot(directory, encoding, deadline, verified=None):
+    """Commit a verified replacement before unlinking the previous representation."""
+    manifest = verified if verified is not None else verify_snapshot(directory, deadline)
+    raw = safe_path(directory / "database.db", private=True)
+    compressed = safe_path(directory / "database.db.gz", private=True)
+    keep, remove = (compressed, raw) if encoding == "gzip" else (raw, compressed)
+    if not remove.exists():
+        return 0
+    before = remove.stat().st_blocks * 512
+    stage = directory.parent / (".pending-" + uuid.uuid4().hex)
+    stage.mkdir(mode=0o700)
+    try:
+        if not keep.exists():
+            candidate = stage / keep.name
+            restored = stage / raw.name
+            if encoding == "gzip":
+                fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with raw.open("rb") as source, os.fdopen(fd, "wb") as target:
+                    with gzip.GzipFile(filename="", fileobj=target, mode="wb", compresslevel=1, mtime=0) as writer:
+                        for block in iter(lambda: source.read(1024 * 1024), b""):
+                            if time.monotonic() >= deadline:
+                                raise TimeoutError("snapshot-codec-deadline")
+                            writer.write(block)
+                    target.flush()
+                    os.fsync(target.fileno())
+                if candidate.stat().st_blocks * 512 >= before:
+                    return 0
+            check_gzip(candidate if encoding == "gzip" else compressed, manifest["sha256"], deadline, restored)
+            check_snapshot_sqlite(restored, deadline)
+            candidate.rename(keep)
+            before -= keep.stat().st_blocks * 512
+        # If interrupted before the unlink, next time both payloads must
+        # independently match the same manifest before either can be removed.
+        sync_directory(directory)
+        remove.unlink()
+        sync_directory(directory)
+        return before
+    finally:
+        remove_pending_snapshot(stage)
+
+
+def snapshot(path, state, profile, budget=30, compress=False):
     started = time.monotonic()
     deadline = started + budget
     published = False
@@ -478,6 +556,7 @@ def snapshot(path, state, profile, budget=30):
             shm.unlink()
         phase = "checksum"
         t0 = time.monotonic()
+        digest_size = database.stat().st_size
         digest = checksum(database, deadline)
         timing["checksum_ms"] = round((time.monotonic() - t0) * 1000, 3)
         report = {"status": "unchanged", "ignored_artifacts": ignored, "retired_bytes": 0,
@@ -498,12 +577,20 @@ def snapshot(path, state, profile, budget=30):
                 os.fsync(output.fileno())
             with database.open("rb") as output:
                 os.fsync(output.fileno())
+            # Keep taking verified raw backups when there is too little space
+            # for both the gzip candidate and its independent SQLite restore.
+            if compress and shutil.disk_usage(directory).free >= 2 * digest_size + 1024 * 1024:
+                phase = "codec"
+                repack_snapshot(temporary, "gzip", deadline, verified=manifest)
+                phase = "publish"
             sync_directory(temporary)
             final = directory / (f"{time.time_ns():020d}-" + uuid.uuid4().hex)
             temporary.rename(final)
             existing.append((final, manifest))
             published = True
-            report.update(status="created", snapshot_bytes=(final / "database.db").stat().st_size)
+            report.update(status="created", snapshot_bytes=digest_size,
+                          snapshot_stored_bytes=sum(file_bytes(final / name)
+                                                    for name in ("database.db", "database.db.gz")))
             timing["publish_ms"] = round((time.monotonic() - t0) * 1000, 3)
         phase = "retention"
         t0 = time.monotonic()
@@ -516,7 +603,7 @@ def snapshot(path, state, profile, budget=30):
                 raise TimeoutError("snapshot-retention-deadline")
             safe_path(entry, directory=True, private=True)
             retired = entry.with_name(".retired-" + entry.name)
-            size = file_bytes(entry / "database.db")
+            size = sum(file_bytes(entry / name) for name in ("database.db", "database.db.gz"))
             entry.rename(retired)
             remove_retired_snapshot(retired)
             report["retired_bytes"] += size
@@ -692,11 +779,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--repack-snapshots", choices=("gzip", "sqlite"),
+                        help="verify and convert only published snapshots, without touching live data")
     parser.add_argument("--timeout", type=float, default=SNAPSHOT_BUDGET,
                         help="backup budget in seconds (default %(default)s)")
     args = parser.parse_args(argv)
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
+    if args.repack_snapshots and (args.dry_run or args.scheduled):
+        parser.error("--repack-snapshots cannot be combined with --dry-run or --scheduled")
     failed = False
     origin = "scheduled" if args.scheduled else "manual"
     started_at_run = datetime.now(timezone.utc).isoformat()
@@ -740,6 +831,22 @@ def main(argv=None):
         data = Path(team) / "data" if team else home / ".local/share/opencode-team"
         state = (Path(team) / "state" if team else home / ".local/state/opencode-team") / "maintenance"
         with locked(state):
+            if args.repack_snapshots:
+                for profile in PROFILES:
+                    directory = safe_path(state / SNAPSHOTS / profile, directory=True, private=True)
+                    if not directory.exists():
+                        continue
+                    deadline = time.monotonic() + args.timeout
+                    for entry in sorted(directory.iterdir()):
+                        if not re.fullmatch(SNAPSHOT_NAME, entry.name):
+                            continue
+                        manifest = verify_snapshot(entry, deadline)
+                        if manifest["profile"] != profile:
+                            raise ValueError("profile-mismatch")
+                        saved = repack_snapshot(entry, args.repack_snapshots, deadline, verified=manifest)
+                        print(json.dumps({"profile": profile, "snapshot": entry.name,
+                                          "allocated_bytes_recovered": saved}), flush=True)
+                return 0
             for profile in PROFILES:
                 database = data / profile / "data/opencode/opencode.db"
                 task(profile + ".sessions", session_report, database, args.dry_run)
@@ -748,7 +855,7 @@ def main(argv=None):
                                                               "source_bytes": file_bytes(path),
                                                               "budget_seconds": args.timeout}, database)
                 else:
-                    task(profile + ".snapshot", snapshot, database, state, profile, args.timeout,
+                    task(profile + ".snapshot", snapshot, database, state, profile, args.timeout, True,
                          snapshot=True)
                 task(profile + ".reclaim", reclaim, database, args.dry_run)
             task("caches", cache_cleanup, args.dry_run)
@@ -760,9 +867,13 @@ def main(argv=None):
                 save_receipt(state, origin, receipt)
     except BlockingIOError:
         print(json.dumps({"task": "maintenance", "status": "locked"}))
+        return int(bool(args.repack_snapshots))
     except Exception as error:
         failed = True
-        print(json.dumps({"task": "maintenance", "status": "error", "type": type(error).__name__}))
+        report = {"task": "maintenance", "status": "error", "type": type(error).__name__}
+        if args.repack_snapshots:
+            report["reason"] = reason_label(error)
+        print(json.dumps(report))
     return int(failed)
 
 

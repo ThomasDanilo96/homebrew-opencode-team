@@ -77,14 +77,44 @@ work. Logical reclaimed pages and main/WAL file sizes are reported separately:
 neither a freelist reduction nor a checkpoint guarantees filesystem space freed.
 Private SQLite snapshots live under the Team state root's
 `maintenance/snapshots-v1/{best,free}`; retain three verified snapshots per profile,
-deduplicated by lossless logical content. Each has a `database.db` and checksum
-manifest. After verifying the published backups, the maintenance lock permits
+deduplicated by lossless logical content. Each has a `database.db` or
+`database.db.gz` and a manifest that hashes the **uncompressed SQLite bytes**.
+The new gzip form is published only when it saves space and an independent
+decompression matches that hash and passes SQLite `quick_check`. Readers still
+accept historical raw snapshots. After verifying the published backups, the maintenance lock permits
 removal of abandoned, unpublished SQLite staging files with the exact Team
 directory and file layout. Unrecognized or unsafe artifacts are left alone.
 Published snapshots are SQLite recovery copies, not exports of separate auth/config
 files or substitutes for the existing full-profile rollback backups. Before any
 manual restoration, stop all writers and independently verify the snapshot's
 SHA-256 and SQLite integrity; no live restore or session deletion is scheduled.
+To convert existing published backups without running live maintenance, use:
+
+```sh
+/usr/bin/python3 "$(brew --prefix opencode-team)/libexec/shared/maintenance.py" --repack-snapshots gzip
+```
+
+Before reverting to a keg that does not read gzip, disable **only** the
+maintenance LaunchAgent, then use the gzip-capable script (save its exact keg
+path if relinking) with `--repack-snapshots sqlite`. Allow free space for the
+expanded backups. The command verifies and publishes each raw `database.db`
+before removing its gzip file; it leaves the original manifest and names intact.
+Require exit 0 and no `database.db.gz` in published snapshots before switching
+the maintenance job to the old keg. Re-enable the job afterward. Neither
+conversion accesses the running service's database.
+
+For local keg retirement, preview with `brew cleanup -n opencode-team`.
+Keep the linked keg, the chosen previous working rollback keg, and all kegs
+still referenced by a running executable, open file, service, launcher or
+config. Let old clients exit normally and recheck those references immediately
+before cleanup. Do not apply a Homebrew cleanup preview that includes any
+protected keg; the formula-level command is not a single-keg selector.
+`npm cache npx ls` can inventory entries and `npm cache npx rm <key>` can remove
+one, but only after its consumers are known and cannot start concurrently.
+`uv cache prune --cache-dir <path>` without `--force` checks cached environments
+in use; use the owning uv version and only a confirmed Team cache root. Neither
+operation is scheduled: age alone cannot prove npm, uv or MCP will not need
+a cache entry.
 
 Update checks are informational Homebrew metadata queries, with automatic metadata
 updates disabled. No package/plugin installation or automatic upgrade is performed;

@@ -69,9 +69,20 @@ export function runtimeCoverage(state, file, scope, inventory = runtimeInventory
         locations.set(entry.configuration.location, entry);
       }
     }
-    const receipts = [...locations.values()];
+    const started = Date.parse(process.startedAt);
+    const bound = entry => entry.origin === 'NATIVE_RUNTIME' && verifiedRuntime(entry.version)
+      && entry.configuration.file === scope.configFile && entry.configuration.stateFile === file
+      && typeof entry.configuration.location === 'string'
+      && started <= Date.parse(entry.loadedAt) && Date.parse(entry.loadedAt) <= Date.parse(entry.registeredAt);
+    const receipts = [...locations.values()].filter(entry => {
+      const unloaded = Date.parse(entry.unloadedAt);
+      // Filter only the newest receipt for each location. An unload cannot
+      // revive an older registration or stand in for liveness of this PID.
+      return !(bound(entry) && Date.parse(entry.registeredAt) <= unloaded && unloaded <= now
+        && Object.values(entry.callbacks).every(value => Date.parse(value.at) <= unloaded));
+    });
     const observed = entry => {
-      const registered = Date.parse(entry.registeredAt), loaded = Date.parse(entry.loadedAt), started = Date.parse(process.startedAt);
+      const registered = Date.parse(entry.registeredAt);
       const fresh = name => {
         const value = entry.callbacks[name], at = Date.parse(value?.at);
         return Boolean(value) && value.outcome !== 'ERROR' && at >= registered && at <= now && now - at <= 900000;
@@ -86,10 +97,7 @@ export function runtimeCoverage(state, file, scope, inventory = runtimeInventory
       const reachedTransport = ['http.request', 'experimental.ws.handshake'].some(name =>
         entry.callbacks[name]?.liveSubscription === true && Date.parse(entry.callbacks[name].at) >= registered);
       const governed = !sample || reachedTransport || sample.outcome === 'BLOCKED';
-      return !entry.unloadedAt && entry.origin === 'NATIVE_RUNTIME' && verifiedRuntime(entry.version)
-        && entry.configuration.file === scope.configFile && entry.configuration.stateFile === file
-        && typeof entry.configuration.location === 'string' && started <= loaded && loaded <= registered && registered <= now
-        && alive && governed;
+      return entry.unloadedAt === undefined && bound(entry) && registered <= now && alive && governed;
     };
     return { pid: process.pid, startedAt: process.startedAt, status: receipts.length && receipts.every(observed) ? 'PASS' : 'BLOCKED',
       instanceIDs: receipts.map(entry => entry.instanceID) };

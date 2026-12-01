@@ -1,4 +1,4 @@
-"""Read-only maintenance evidence; only the explicit, new output file is written.
+"""Maintenance evidence; compressed backups are checked in private temporary space.
 
 Exit codes: 0 baseline captured, 1 failed evidence, 2 pending attribution/run.
 Calendar consistency is not proof that launchd scheduled a particular run.
@@ -17,10 +17,13 @@ import selectors
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+from maintenance import check_gzip, check_snapshot_sqlite
 
 LABEL = "io.opencode-team.safe-caches"
 TASKS = tuple(profile + "." + task for profile in ("best", "free")
@@ -129,7 +132,8 @@ def snapshot_evidence(root):
                 unknown.append(name)
                 continue
             children = {child.name for child in directory.iterdir()}
-            unknown.extend(name + "/" + child for child in sorted(children - {"database.db", "manifest.json"}))
+            unknown.extend(name + "/" + child for child in sorted(
+                children - {"database.db", "database.db.gz", "manifest.json"}))
             if children & {"database.db-wal", "database.db-shm", "database.db-journal"}:
                 raise ValueError("snapshot-not-standalone")
             manifest_bytes = read_bytes(directory / "manifest.json", 4096)
@@ -140,20 +144,18 @@ def snapshot_evidence(root):
                            or not re.fullmatch(r"[a-f0-9]{64}", manifest[key])
                            for key in ("sha256", "logical_sha256"))):
                 raise ValueError("invalid-manifest")
-            database = safe_path(directory / "database.db")
-            digest = digest_file(database)
-            if digest != manifest["sha256"]:
-                raise ValueError("snapshot-checksum-mismatch")
-            deadline = time.monotonic() + 5
-            # Immutable is safe only here: published standalone snapshots, never live databases.
-            connection = sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)
-            try:
-                connection.set_progress_handler(lambda end=deadline: int(time.monotonic() > end), 1000)
-                check = connection.execute("PRAGMA quick_check").fetchall()
-            finally:
-                connection.close()
-            if check != [("ok",)]:
-                raise ValueError("snapshot-quick-check-failed")
+            deadline = time.monotonic() + 60
+            digest = manifest["sha256"]
+            if "database.db.gz" in children:
+                with tempfile.TemporaryDirectory(prefix="team-verify-snapshot-") as temp:
+                    restored = Path(temp).resolve() / "database.db"
+                    check_gzip(directory / "database.db.gz", digest, deadline, restored)
+                    check_snapshot_sqlite(restored, deadline)
+            if "database.db" in children or "database.db.gz" not in children:
+                database = safe_path(directory / "database.db")
+                if digest_file(database) != digest:
+                    raise ValueError("snapshot-checksum-mismatch")
+                check_snapshot_sqlite(database, deadline)
             entries[name] = {"manifest": manifest,
                              "manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
                              "sha256": digest, "quick_check": "ok"}
