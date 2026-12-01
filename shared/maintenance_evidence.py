@@ -18,6 +18,7 @@ import sqlite3
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -39,12 +40,22 @@ def safe_path(path):
     return path
 
 
-def read_bytes(path, limit=None):
-    path = safe_path(path)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+@contextmanager
+def _open_evidence(path):
+    fd = os.open(safe_path(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("not-regular-file")
+        source = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with source:
+        yield source
+
+
+def read_bytes(path, limit=None):
+    with _open_evidence(path) as source:
         data = source.read() if limit is None else source.read(limit + 1)
         if limit is not None and len(data) > limit:
             raise ValueError("evidence-size-limit")
@@ -52,11 +63,7 @@ def read_bytes(path, limit=None):
 
 
 def digest_file(path):
-    path = safe_path(path)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ValueError("not-regular-file")
+    with _open_evidence(path) as source:
         digest = hashlib.sha256()
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)

@@ -9,9 +9,22 @@ Context7 CLI workflow. Check the project's installed version first; skip trivial
 or already verified APIs. Retrieve bounded snippets, never entire manuals or
 duplicate searches. No added MCP, login or paid fallback; use local evidence and
 state uncertainty when documentation is unavailable.
+
+Use native `grep`/`glob` (ripgrep) and paged `read` unless shell is needed.
+In a new shell command for plain text search, use `rg`, not `grep`
+(e.g. `rg --no-config -nHF -- 'literal' FILES`). Fall back if it is unavailable or
+not equivalent. Use `fd` for simple path searches and `ast-grep` for syntax.
+For untrusted projects, require ast-grep 0.51.3 or
+newer with `--custom-languages ignore`; otherwise use native search.
+Check ignore/hidden/symlink semantics before switching.
+For human-readable shell output prefer `eza`, `bat`, `delta` and `dust` when
+installed. Use Rust `sd` only after confirming its identity and edit semantics.
+Keep scripts and pipelines on their required commands and output contracts;
+do not add aliases, rewrite commands, install tools, or bypass permissions.
+
 Use CLI scanners on demand: jscpd for concrete duplication risk; Vulture for
-suspected unused Python (check dynamic consumers); ast-grep for a specific structural
-pattern; Semgrep for relevant security/bug patterns. Use Hadolint for changed
+suspected unused Python (check dynamic consumers); Semgrep for relevant
+security/bug patterns. Use Hadolint for changed
 Dockerfiles and Trivy for relevant image, dependency or configuration changes.
 Confirm reachability and meaning before acting on findings: no speculative fixes
 or code/tests added merely to appease a scanner. Scanners do not detect all
@@ -25,12 +38,6 @@ apps, not production CRM. Close the browser in cleanup, including after errors.
 If Chromium is missing, install only the official browser matching the pinned
 MCP's Playwright dependency; never install/alter personal Chrome. CLI scanners
 are optional host tools, not permanent MCP servers or mandatory per-request gates.
-
-The existing read-only Reviewer must check the simplest compatible solution,
-new duplication/dead code, unnecessary files/abstractions, native Django features,
-functional/security regressions and actual tool/test results. Concrete safe
-simplifications require correction before delivery; finish with focused tests and
-minimalism review. Do not add another review system.
 
 ## BEST Hybrid: proportional native delegation
 
@@ -66,11 +73,12 @@ from stale examples. Use native maintenance roles for titles and summaries.
 - After relevant implementations finish, use the independent read-only Reviewer
   (Sol Medium). Give it the original acceptance criteria, including requirements
   absent from the TODOs, the authorization boundaries, and actual evidence.
-  Ask for concise findings on missing authorized work, concrete excess
-  complexity, redundant or missing checks, and task-owned residues. If there
-  are no actionable findings, say so. Build completes any verified outstanding
-  work before delivery and reruns only affected checks. Initial critical analysis
-  does not replace this review.
+  Ask for concise findings on correctness, security, missing authorized work,
+  excess complexity (see strict minimalism), redundant or missing checks,
+  misleading documentation, and task-owned residues. If there are no actionable
+  findings, say so. Build completes verified outstanding work before delivery
+  and reruns only affected checks. Initial critical analysis does not replace
+  this review. Do not add another review system.
 - On a child failure, inspect its result and recover only the unfinished scope.
   Resume when the same route is viable; otherwise use a competent available role
   or finish the work directly. If Reviewer is unavailable, check the diff and
@@ -117,8 +125,6 @@ Run focused behavioral checks that cover changed contracts and concrete risks.
 Use project Ruff checks for changed Python; use docstring checks when relevant,
 not a blanket presence requirement. Reuse valid checks for unchanged scope.
 
-For significant changes, the independent read-only Reviewer checks reuse,
-unnecessary wrappers or state, test value and misleading documentation.
 Concrete excess complexity means FAIL / Request changes: cite the location and
-show how to simplify it without changing requirements. Build integrates the fix and reruns
-only affected checks. Do not fail on line count or stylistic preference.
+show how to simplify it without changing requirements. Do not fail on line
+count or stylistic preference.

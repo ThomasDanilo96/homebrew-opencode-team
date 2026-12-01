@@ -195,6 +195,11 @@ class EvidenceTests(unittest.TestCase):
             evidence.write_output(link, {})
         self.assertEqual(target.read_text(), "keep")
 
+    def test_evidence_readers_reject_directories(self):
+        for read in (evidence.read_bytes, evidence.digest_file):
+            with self.subTest(read=read.__name__), self.assertRaisesRegex(ValueError, "^not-regular-file$"):
+                read(self.root)
+
     def test_capture_failures_keep_only_controlled_diagnostic_reasons(self):
         for reason, expected in (("evidence-size-limit", "evidence-size-limit"),
                                  ("fixture-secret-bearing-error", "unclassified")):
