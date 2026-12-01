@@ -287,7 +287,10 @@ function profileEnvironment(profile) {
   if (packaged) {
     // Core adds plugin entries across config documents; keep the profile file and CLI config unchanged.
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugins: [path.join(packageRoot, 'shared/session-guard')] });
-    if (profile === 'best') env.OPENCODE_CLI_CONFIG_DEFAULTS = JSON.stringify(bestCliDefaults);
+    if (profile === 'best') {
+      env.OPENCODE_CLI_CONFIG_DEFAULTS = JSON.stringify(bestCliDefaults);
+      env.OPENCODE_TEAM_BEST_COMPLETION = '1';
+    }
   }
   return { ...env, XDG_CONFIG_HOME: path.join(roots.config, profile, 'v2/xdg-config'),
     XDG_DATA_HOME: path.join(roots.data, profile, 'data'), XDG_STATE_HOME: path.join(roots.state, profile),
@@ -363,7 +366,7 @@ function packagedBinary() {
   persistedAssetRoot();
   const version = '2.3.2';
   const upstream = 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1';
-  const patch = 'b1dcd56e57f1e9b1b0819e168f4ee0c7f3b5924ea166fface193b7105cd807d2';
+  const patch = '02ae17f31062cf066df41d7621eeb3da9bc62b68c2f75ccaa9edc27ac2b813cb';
   const runtime = path.join(packageRoot, 'runtime');
   const manifestFile = path.join(runtime, 'manifest.json');
   const binary = path.join(runtime, 'opencode');
@@ -899,7 +902,8 @@ try {
       const { binary, version } = nativeBinary();
       command(process.execPath, ['--test', path.join(packageRoot, 'tests/best-quota-native.test.mjs')], {
         cwd: packageRoot, env: { ...process.env, OPENCODE_QUOTA_NATIVE_BIN: binary,
-          OPENCODE_QUOTA_NATIVE_BUILD_FALLBACK: packaged ? '1' : '' }, timeout: 90000,
+          OPENCODE_QUOTA_NATIVE_BUILD_FALLBACK: packaged ? '1' : '',
+          OPENCODE_QUOTA_NATIVE_BEST_COMPLETION: packaged ? '1' : '' }, timeout: 90000,
       });
       // Record the actual installed runtime version, not a remembered one:
       // activation gates compare this receipt against the verified allow-list.

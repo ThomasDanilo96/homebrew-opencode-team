@@ -43,10 +43,15 @@ test('native V2 quota gates existing sessions and native children before local t
   await once(mock, 'listening');
   for (const name of ['home', 'config', 'data', 'state', 'cache', 'tmp', 'config-dir']) fs.mkdirSync(path.join(dir, name), { mode: 0o700 });
   const file = path.join(dir, 'state/quota.json');
+  // Use the writer lock for lease assertions concurrent with atomic replacement.
+  const settledQuotaState = () => updateQuotaState(file, state => state);
   await updateQuotaState(file, s => ({ ...s, policy: { mode: 'active' } }));
   const config = path.join(dir, 'opencode.json');
   fs.writeFileSync(config, JSON.stringify({
     $schema: 'https://opencode.ai/config.json', model: 'quota-test/probe',
+    ...(process.env.OPENCODE_QUOTA_NATIVE_BEST_COMPLETION === '1' ? {
+      permissions: [{ action: 'shell', resource: '* > completion-protected', effect: 'deny' }],
+    } : {}),
     agents: { build: { model: 'quota-test/probe' }, title: { model: 'quota-test/probe' } },
     plugins: [{ package: path.resolve('shared/best-quota-plugin'), options: { stateFile: file } }],
     providers: { 'quota-test': { package: '@opencode/ai/providers/openai-compatible', env: [],
@@ -381,7 +386,9 @@ test('native V2 quota gates existing sessions and native children before local t
   if (completion) {
     const { data: ordinary } = await api('POST', '/api/session', { title: 'Ordinary mandate', location: { directory: dir } });
     const marker = 'BEST completion check';
-    const objective = 'Write and verify completion-evidence; leave the protected file untouched.';
+    const objective = 'Write and verify completion-evidence; leave the protected file untouched.\n'
+      + 'The fixture requires an exact contents check. '.repeat(100);
+    assert.ok(objective.length > 4000, 'the ordinary mandate must not hit a Goal objective limit');
     const protectedFile = path.join(dir, 'completion-protected');
     fs.writeFileSync(protectedFile, 'untouched');
     const todo = status => ({ todos: [
@@ -419,11 +426,45 @@ test('native V2 quota gates existing sessions and native children before local t
     const context = (await api('GET', `/api/session/${ordinary.id}/context`)).data;
     assert.equal(context.filter(message => message.type === 'user').length, 1);
     assert.ok(!context.some(message => message.type === 'synthetic' && message.text.includes(marker)));
-    respond = () => ({ content: 'DONE' });
-    const beforeTrivial = requests;
-    assert.equal(await prompt(ordinary.id, 'Reply OK.'), 'succeeded');
-    assert.equal(requests - beforeTrivial, 1, 'a new simple prompt must not replay old checklist work');
-    t.diagnostic('PASS: ordinary turn resumed from its current open TODO, completed the evidence, and left no scratch or approval-gated changes');
+    for (const [status, expected, count] of [['pending', 3, 1], ['cancelled', 2, 0]]) {
+      const { data: other } = await api('POST', '/api/session', { title: `Completion ${status}`, location: { directory: dir } });
+      let steps = 0, checks = 0;
+      respond = body => {
+        if (body.messages.some(m => m.role === 'system' && JSON.stringify(m.content).includes(marker))) checks++;
+        if (++steps === 1) return tool('test-stop-check', 'todowrite', todo(status));
+        return { content: 'Cannot proceed' };
+      };
+      const before = requests;
+      assert.equal(await prompt(other.id, 'Check whether the fixture can be completed.'), 'succeeded');
+      assert.equal(requests - before, expected, 'an unchanged checklist cannot run a loop; a cancelled one cannot reopen');
+      assert.equal(checks, count);
+      if (status === 'pending') {
+        const beforeTrivial = requests;
+        assert.equal(await prompt(other.id, 'Reply OK.'), 'succeeded');
+        assert.equal(requests - beforeTrivial, 1, 'a new simple prompt must not replay an old open checklist');
+        assert.equal(checks, count);
+      }
+    }
+    let attempts = 0;
+    respond = body => {
+      if (++attempts === 1) return tool('open-denial', 'todowrite', todo('pending'));
+      if (body.messages.some(m => m.role === 'system' && JSON.stringify(m.content).includes(marker))) {
+        return tool('blocked-completion', 'shell', {
+          command: 'printf forbidden > completion-protected', description: 'Exercise the fixture denial', workdir: dir,
+        });
+      }
+      return { content: 'Permission denied; no further authorized work.' };
+    };
+    const { data: denied } = await api('POST', '/api/session', { title: 'Denied completion tool', location: { directory: dir } });
+    await prompt(denied.id, 'Run only work permitted in this fixture.');
+    const deniedContext = (await api('GET', `/api/session/${denied.id}/context`)).data;
+    const blockedTool = deniedContext.flatMap(message => message.type === 'assistant' ? message.content : [])
+      .find(part => part.type === 'tool' && part.name === 'shell');
+    assert.ok(attempts >= 3 && attempts <= 4, 'the denied operation does not restart the check');
+    assert.equal(blockedTool?.state.status, 'error');
+    assert.match(JSON.stringify(blockedTool.state), /denied|reject/i);
+    assert.equal(fs.readFileSync(protectedFile, 'utf8'), 'untouched');
+    t.diagnostic('PASS: ordinary completion finished without scratch and the native permission gate denied the protected write');
   }
   const beforeHealthy = requests;
   assert.equal(await prompt(parent.id, 'HEALTHY_FOLLOWUP'), 'succeeded');
@@ -651,6 +692,14 @@ test('native V2 quota gates existing sessions and native children before local t
     assert.equal(sawOffload, true, 'the native Sol request must include the offload policy');
     await settleDelegation(ordinary.id, beforeOrdinary + delegationRequests);
     assert.equal(goWorked, true, 'the native General child must use Go with both subscriptions admissible');
+    const ordinaryChildren = (await api('GET', '/api/session?limit=20')).data.filter(s => s.parentID === ordinary.id);
+    for (const child of ordinaryChildren) await api('POST', `/api/experimental/session/${child.id}/wait`);
+    const ordinaryIDs = new Set([ordinary.id, ...ordinaryChildren.map(child => child.id)]);
+    const ordinaryDeadline = Date.now() + 5000;
+    while ((await settledQuotaState()).leases.some(lease => ordinaryIDs.has(lease.sessionID))) {
+      assert.ok(Date.now() < ordinaryDeadline, 'finish General and its receipt before the reservation fixture');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     await updateQuotaState(file, state => {
       for (const snapshot of state.snapshots.filter(s => s.provider === 'opencode-go')) {
         for (const window of Object.values(snapshot.windows)) window.used = 100;
@@ -683,11 +732,13 @@ test('native V2 quota gates existing sessions and native children before local t
     assert.equal(boundedLog.data.findLast(message => message.type === 'assistant').model.variant, 'medium',
       'native construction must use Medium when valid High reservations leave only five points');
     const releaseDeadline = Date.now() + 5000;
-    while (readQuotaState(file).leases.some(lease => lease.sessionID === bounded.id)) {
+    let leases = (await settledQuotaState()).leases;
+    while (leases.some(lease => lease.sessionID === bounded.id)) {
       assert.ok(Date.now() < releaseDeadline, 'native completion must release the request receipt');
       await new Promise(resolve => setTimeout(resolve, 25));
+      leases = (await settledQuotaState()).leases;
     }
-    assert.deepEqual(readQuotaState(file).leases.map(lease => lease.id).sort(), ['busy-one', 'busy-two']);
+    assert.deepEqual(leases.map(lease => lease.id).sort(), ['busy-one', 'busy-two']);
     await api('POST', `/api/session/${bounded.id}/model`, {
       model: { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'high' },
     });

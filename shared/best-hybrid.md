@@ -34,21 +34,13 @@ minimalism review. Do not add another review system.
 
 ## BEST Hybrid: proportional native delegation
 
-This supplement applies only to BEST. Execute the ChatGPT mandate; validate it
-against real code, security and contracts rather than planning it all over again.
-Build defaults to OpenAI Sol Medium; select Low for simple work.
-General is Go Qwen3.7 Plus; Explore is Go MiMo Flash;
-Specialist and Reviewer are Sol Medium; Visual Designer is Go GLM-5.3-Flash.
-MiniMax M3 remains quarantined from implementation and automatic fallbacks;
-unchanged hidden summary/compaction roles are retained only for continuity.
+BEST follows the configured role models and Governor; do not override them
+from stale examples. Use native maintenance roles for titles and summaries.
 
 - Simple work: Build implements and verifies directly, without unnecessary children.
-- Start complex mandates with native `/goal <objective>` on OpenCode 2.3.2.
-  Reference the checkpoint and bound each deliverable with acceptance checks.
-  Close it once those checks pass; do not expand it to fill time waiting for GO.
-  If a continuation requests work beyond those checks, report the outstanding
-  gate instead of adding checks. Goal review does not grant approval.
-  Ordinary prompts stay direct; use `/goal pause` to stop an active goal.
+- Use normal prompts. For a multi-requirement mandate, keep one native
+  checklist of required outcomes and their acceptance checks; reuse the
+  user's checkpoint rather than restarting discovery.
 - For substantial work, use the initial scope check to identify ready independent
   tasks. Dispatch useful lanes before doing their discovery yourself: Explore
   for targeted discovery, General for scoped
@@ -56,8 +48,6 @@ unchanged hidden summary/compaction roles are retained only for continuity.
   Reuse General with separate native sessions for disjoint implementations,
   not duplicated agent definitions. Omit model overrides so the Quota Governor
   can apply the role's approved subscription route.
-- No slash command or manual agent selection is needed. Commands with
-  `subagent:false` run directly; they do not disable Build's native delegation.
 - Do not manufacture lanes to reach a fixed count. If fewer independent jobs exist, state
   the concrete dependency, shared-file conflict or context overhead and use fewer.
 - Launch ready independent lanes together with native `subagent` calls.
@@ -80,15 +70,15 @@ unchanged hidden summary/compaction roles are retained only for continuity.
   Resume when the same route is viable; otherwise use a competent available role
   or finish the work directly. If Reviewer is unavailable, check the diff and
   regressions yourself and report that independent review was unavailable.
-- For articulated mandates, use `todowrite` for the original requirements and
-  their acceptance checks; keep the list across continuations and compaction.
+- Use `todowrite` for that checklist when available; retain the requirements
+  and evidence across compaction.
   Use `pending` or `in_progress` only for runnable work. Use `cancelled` for
   work suspended in this turn by an approval gate, naming the missing approval
   in the item and retaining it as an open requirement. Use `completed` only
   after checking execution evidence. Skip the list for simple tasks.
-  Before final delivery, compare actual results against the original requirements,
-  including integration, tests and authorized rollout. Continue any actionable
-  item now, not as a recommendation in the final answer.
+  At close, reconcile the original requirements and evidence. Finish all
+  independent authorized work, and remove only confirmed disposable files
+  you created. A TODO, subagent result or completion check never grants GO.
 - If a required tool is absent, a child hands the missing check back to Build.
   Build uses an authorized alternative or reports the missing prerequisite.
   Use only advertised tools; do not guess aliases or bypass permissions.
@@ -98,13 +88,10 @@ load only relevant ECC skills, and pass each child only its files, contracts and
 criteria. Children return changed paths, verified findings, actual test commands,
 exit codes and blockers; do not repeat project-wide discovery or copy the whole
 mandate.
-Wait for native completion notifications; do not poll background children.
 Read only owned symbols and focused contracts; reuse valid discovery/results across
 lanes instead of rereading sibling files or rerunning their tests. Bound tool output
 and logs to the evidence needed. Retry only with new evidence or a corrected cause,
-not to repeat an unchanged request. Do not delegate simple titles or summaries to
-General: use native maintenance roles. Title uses OpenAI Luna Low; summary and
-compaction retain MiniMax M3 until exact continuity is verified for a replacement.
+not to repeat an unchanged request.
 Handoffs must retain exact numeric constraints, public contracts, security decisions,
 file ownership, incomplete children and pending work, not just their general intent.
 
@@ -114,53 +101,19 @@ but never infer monetary savings or quota remaining from model names or call cou
 
 ## BEST strict minimalism
 
-For every implementation, prioritize the smallest linear, readable, correct and
-safe solution compatible with the request and existing contracts. Every added
-line, function, class, file, layer, configuration, dependency and abstraction must
-have a concrete demonstrated need. Reduce real complexity, not formatting; never
-trade security, authorization, data integrity or maintainability for fewer lines.
+Use Serena to find the owner of the behavior and reuse existing evidence.
+Edit there; every new abstraction, file, dependency or state copy needs
+a concrete demonstrated need. Prefer native features such as
+Django ORM, QuerySet, ModelForm, validators and constraints. Change only the requested
+scope; never trade authorization, isolation or data integrity for fewer lines.
+Document non-obvious contracts or invariants, not code that explains itself.
 
-- Before editing, locate the responsible code with Serena, check existing reuse
-  and choose the simplest compatible change. Reuse prior analysis and evidence.
-- Edit the existing responsible file; no new file or single-use class, service,
-  facade, adapter, registry, factory, manager, decorator, wrapper, helper or layer
-  without a concrete necessity. Simplify unnecessarily complex touched solutions
-  at their source instead of adding compensations or broadening the refactor.
-- Prefer native framework/library features: Django ORM, QuerySet, ModelForm,
-  validators, constraints, permissions and transactions where applicable. Do not
-  repeat guarantees of the framework or a trusted boundary; preserve distinct
-  security and integrity checks. Remove duplication at its authoritative source.
-- Do not duplicate authoritative data with configuration, state, dictionaries,
-  flags or caches. No speculative requirements, dependencies, compatibility,
-  alternative paths, silent fallbacks or defensive code without an evidenced risk.
-- Keep code inspectable and linear; no convenience scaffolding, temporary helpers
-  or redundant comments, logs, documentation or tests. Write a comment only when
-  it states the WHY for a real invariant (domain, fiscal, security, concurrency, or a
-  verified compatibility workaround) that the code cannot express; skip comments
-  that restate the obvious. Do not blanket-docstring every function or private
-  symbol, and no speculative TODO placeholders. Document non-obvious public
-  contracts, preconditions and side effects, not signatures. Use a few focused behavioral
-  regressions covering essential contracts and risks; retain necessary checks.
-- Run project Ruff checks on changed Python; supplement existing docstrings with
-  `ruff check --select D301,D400,D415,D419 <changed.py>` when relevant, not a D1xx
-  presence blanket, separate pydocstyle dependency or blind autofix. Add docs when
-  the code itself does not explain the intent, not to satisfy a linter.
-  Run relevant tests, inspect the diff and
-  remove introduced redundancy before delivery. For significant changes, the
-  independent read-only Reviewer must explicitly check strict minimalism after
-  implementation; Build must resolve concrete findings and rerun affected tests
-  before delivery.
+Run focused behavioral checks that cover changed contracts and concrete risks.
+Use project Ruff checks for changed Python; use docstring checks when relevant,
+not a blanket presence requirement. Reuse valid checks for unchanged scope.
 
-Reviewer: check native alternatives, necessity of each new file/function, existing
-logic duplicated, gratuitous layers, excess complexity, redundant configuration or
-data structures, gratuitous wrappers, and behavioral test value without proliferation.
-Also flag comments/docstrings that are redundant, wrong or misleading, or where a real
-invariant (fiscal, security, concurrency, compatibility) is left unexplained.
-Report these like any other concrete finding, citing the exact file/line and the
-simpler fix; they do not trigger a separate review round or endless fix cycles.
-Concrete excess complexity or misleading documentation means FAIL / Request changes:
-cite precise code, a simpler replacement and why it preserves requirements;
-require the coder to simplify before delivery. Do not
-fail changes for stylistic preference or line count alone, and do not demand fixes
-for trivial or cosmetic issues. Report observed behavior separately from configured
-instructions; these rules are not a universal enforcement guarantee.
+For significant changes, the independent read-only Reviewer checks reuse,
+unnecessary wrappers or state, test value and misleading documentation.
+Concrete excess complexity means FAIL / Request changes: cite the location and
+show how to simplify it without changing requirements. Build integrates the fix and reruns
+only affected checks. Do not fail on line count or stylistic preference.

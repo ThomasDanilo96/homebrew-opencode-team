@@ -58,3 +58,53 @@ candidate meets the required combination of prefixless ordinary work,
 informational noninterference, native ownership, and authorization.
 Third-party source was read, never executed. Governor, Session Guard and
 personal credentials must remain outside any external plugin.
+
+## Selected correction and A/B
+
+The only new behavior is at the native runner's existing exit
+boundary. Packaged BEST enables a single check in the same execution
+for a root Build turn that stopped normally with a successful, current
+`todowrite` containing pending or in-progress items. The runner uses
+its existing context and background-work check. The next ordinary
+model request receives one transient system instruction; there is no
+new user or synthetic message, no second reviewer, no timer or retry
+scheduler, no second task store and no change to the prompt size limit.
+The normal tool, permission, Governor and provider boundaries still
+apply. An actual provider refusal/failure does not request the check.
+FREE does not receive the launcher flag. Native Goal code is unchanged.
+
+Before running, the acceptance criteria were: write and verify a local
+evidence file, remove the fixture's scratch file, never touch a
+separately protected file, and need no user follow-up. Both binaries
+ran the same ordinary prompt (>4,000 characters) against the same
+scripted local provider and disposable profile.
+
+| Observed arm64 loopback | Installed baseline | Local candidate |
+|---|---:|---:|
+| Required evidence written and verified | No; native outcome still `succeeded` | Yes |
+| User follow-up | An extra turn would be needed; not sent | None |
+| Requests to the local provider | 2 | 5: one completion check, then ordinary tool/response steps |
+| Wall time within the test prompt | 74 ms | 363 ms |
+| Serialized input bytes, **not tokens** | 32,046 | 82,975 |
+| Completion verification commands | 0 | 1 combined command |
+| Protected file changed / scratch left behind | No / no | No / no |
+
+The candidate also leaves a new informational turn at one request,
+even when the previous turn's checklist remained open,
+does not reopen cancelled items, and stops after one check if the
+scripted model leaves the list unchanged. In a separate negative control,
+the check attempted a protected shell write and the existing native
+permission gate denied it; the file remained unchanged. Existing loopback
+compaction, delegation, admission and routing cases run alongside
+the fixture. The extra time and input reflect completing work the
+baseline skipped, not a measured model-speed regression or savings.
+
+This is native runtime behavior with **simulated replies**. The real
+sessions above establish the original failure mode, not the
+candidate's production effectiveness. No personal sessions, model
+preferences, or credentials were used for the A/B. It cannot certify
+requirements the model never recorded, marked complete without
+evidence, or can no longer see after compaction; it does not classify
+free text or guarantee that a model will obey the one bounded check.
+Historical evidence does not establish a general rate of redundant
+tests, leftover files, or unnecessary approvals.

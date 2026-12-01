@@ -444,3 +444,226 @@ index d4629eacaaed5152946b5918c15308e24a211be5..90be083be3a86cc9da107335a3c03eb7
  test("merges inline CLI config content over the global config", async () => {
    await using directory = await tmpdir()
    const file = path.join(directory.path, "cli.json")
+diff --git a/packages/core/src/session/runner/llm.ts b/packages/core/src/session/runner/llm.ts
+index 77ecc97d971f46c4e77dfaa4095d8b012b641a4f..ac18d6cf7c1c6d51f96500fa863de223ed6c38d5 100644
+--- a/packages/core/src/session/runner/llm.ts
++++ b/packages/core/src/session/runner/llm.ts
+@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
+
+ import { Message } from "@opencode/ai/effect"
+ import { and, desc, eq, inArray, sql } from "drizzle-orm"
+-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
++import { Cause, DateTime, Effect, Exit, FiberMap, Layer } from "effect"
+ import { Database } from "../../database/database.js"
+ import { Bus } from "../../bus.js"
+ import { LocationLifecycle } from "../../location-lifecycle.js"
+@@ -38,8 +38,39 @@ import { MAX_STEPS_PROMPT } from "./max-steps.js"
+ const CONTINUE_AFTER_OUTPUT_LIMIT =
+   "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
+
++const CHECK_COMPLETION =
++  "BEST completion check: Before delivering, compare the current mandate with the latest checklist and actual evidence. " +
++  "Finish any remaining authorized work now and verify only affected requirements. Integrate completed child work and remove only your own confirmed disposable files. " +
++  "Do not repeat valid checks, retry denied actions, or treat a checklist item as authorization. When blocked, finish independent work and report the specific remaining blocker."
++
+ type DrainInput = Parameters<Interface["drain"]>[0]
+
++function openChecklist(loaded: SessionContext.Loaded) {
++  const busy = loaded.session.time.busy
++  if (!busy || loaded.session.parentID || loaded.agent.id !== "build") return false
++  const started = DateTime.toEpochMillis(busy)
++  let open: boolean | undefined
++  for (let index = loaded.messages.length - 1; index >= 0; index--) {
++    const message = loaded.messages[index]
++    if (!message) continue
++    if (message.type === "synthetic" && message.metadata?.source === "goal") return false
++    if (message.type === "user") return open === true && message.metadata?.source !== "goal"
++    if (open !== undefined || message.type !== "assistant" || message.agent !== "build"
++      || DateTime.toEpochMillis(message.time.created) < started) continue
++    const update = message.content.findLast((part) =>
++      part.type === "tool" && part.name === "todowrite" && part.state.status === "completed",
++    )
++    if (update?.type !== "tool" || update.state.status !== "completed") continue
++    const todos = update.state.metadata?.todos
++    open = Array.isArray(todos) && todos.some((todo: unknown) =>
++      typeof todo === "object" && todo !== null && "status" in todo
++      && (todo.status === "pending" || todo.status === "in_progress"),
++    )
++  }
++  // If compaction removed the mandate, the remaining checklist is not enough.
++  return false
++}
++
+ const layer = Layer.effect(
+   Service,
+   Effect.gen(function* () {
+@@ -67,6 +98,9 @@ const layer = Layer.effect(
+       let step = input.continuation?.step ?? 1
+       let entering = true
+       let stepped = input.stepped ?? false
++      let completionChecked = continuing || stepped
++      let completionReady = false
++      let completionReminder = false
+       const promotable = input.promotable ?? "input"
+       if (!force && !continuing && !stepped) {
+         const pending = yield* SessionInbox.nextPromotable(db, sessionID, "input")
+@@ -117,7 +151,7 @@ const layer = Layer.effect(
+                   return next
+                 }),
+               )
+-              if (!continuing && pending?.delivery !== "steer") {
++              if (!continuing && !completionReady && pending?.delivery !== "steer") {
+                 entering = true
+                 step = 1
+               }
+@@ -174,17 +208,18 @@ const layer = Layer.effect(
+                 force = false
+                 continue
+               }
+-              if (!force && !continuing && (!pending || (pending.delivery === "queue" && promotable === "steer"))) {
+-                // Control-only drains such as a manual compaction never ran the model, so they skip the hook.
+-                if (pending || !stepped) return DrainResult.Complete()
+-                // The Session would go idle; a plugin may admit input to keep this execution working.
+-                yield* restore(
+-                  SessionBackground.outstanding(jobs, store, sessionID).pipe(
+-                    Effect.flatMap((background) =>
+-                      hooks.trigger("session", "experimental.idle", { sessionID, background }),
+-                    ),
+-                  ),
+-                )
++               if (!force && !continuing && (!pending || (pending.delivery === "queue" && promotable === "steer"))) {
++                 // Control-only drains such as a manual compaction never ran the model, so they skip the hook.
++                 if (pending || !stepped) return DrainResult.Complete()
++                 const background = yield* restore(SessionBackground.outstanding(jobs, store, sessionID))
++                 if (completionReady && !background.some((work) => work.sessionID === sessionID)) {
++                   completionChecked = true
++                   completionReminder = true
++                   continuing = true
++                   continue
++                 }
++                 // The Session would go idle; a plugin may admit input to keep this execution working.
++                 yield* restore(hooks.trigger("session", "experimental.idle", { sessionID, background }))
+                 if (!(yield* SessionInbox.has(db, sessionID, "input"))) return DrainResult.Complete()
+                 continue
+               }
+@@ -203,11 +238,14 @@ const layer = Layer.effect(
+                     yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
+                       onlyIfMissing: true,
+                     })
+-                  if (promoted > 0) step = 1
++                   if (promoted > 0) {
++                     step = 1
++                     completionReminder = false
++                   }
+                   return { _tag: "Ready" as const, context: yield* context.load(selected) }
+                 }),
+               )
+-              if (ready) return ready
++                if (ready) return ready
+             }
+           }),
+         ),
+@@ -216,7 +254,13 @@ const layer = Layer.effect(
+       while (true) {
+         const next = yield* advanceToStep()
+         if (next._tag !== "Ready") return next
+-        continuing = yield* runStep(next.context, step, input.interruption)
++        const result = yield* runStep(next.context, step, input.interruption, {
++          check: !completionChecked && process.env.OPENCODE_TEAM_BEST_COMPLETION === "1",
++          remind: completionReminder,
++        })
++        continuing = result === "continue"
++        completionReady = result === "check"
++        completionReminder = false
+         stepped = true
+         step++
+         force = false
+@@ -238,6 +282,7 @@ const layer = Layer.effect(
+       first: SessionContext.Loaded,
+       step: number,
+       interruption: DrainInput["interruption"],
++      completion: { readonly check: boolean; readonly remind: boolean },
+     ) {
+       const sessionID = first.session.id
+       let assistantMessageID = SessionMessage.ID.create()
+@@ -250,6 +295,8 @@ const layer = Layer.effect(
+         // Reuse boundary preparation once; retries refresh context without delivering more input.
+         const loaded = initial ?? (yield* prepareContext(sessionID).pipe(Effect.flatMap(context.load)))
+         initial = undefined
++        // A fresh load (including after compaction) may no longer contain the current checklist.
++        if (completion.remind && !openChecklist(loaded)) return "idle" as const
+         const estimate = SessionCompaction.estimatePrompt(loaded)
+         const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
+         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
+@@ -272,7 +319,7 @@ const layer = Layer.effect(
+             agent: loaded.agent.id,
+             model: loaded.model,
+             tools: loaded.tools,
+-            system: transcript.system,
++            system: completion.remind ? [...transcript.system, { type: "text", text: CHECK_COMPLETION }] : transcript.system,
+             messages: stepLimitReached
+               ? [...transcript.messages, Message.assistant(MAX_STEPS_PROMPT)]
+               : transcript.messages,
+@@ -294,6 +341,7 @@ const layer = Layer.effect(
+           )
+         const outcome = yield* steps.attempt({
+           isLocationClosed: lifecycle.isClosed,
++          inspectStop: completion.check,
+           interruption,
+           handoffPrepared: pty.handoffPrepared,
+           sessionID,
+@@ -332,7 +380,11 @@ const layer = Layer.effect(
+               yield* compaction.precompute(
+                 store.context(sessionID).pipe(Effect.map((messages) => ({ ...loaded, messages }))),
+               )
+-            return outcome.needsContinuation
++             if (outcome.needsContinuation) return "continue" as const
++             if (completion.check && outcome.stopped
++               && (loaded.agent.info.steps === undefined || step + 1 < loaded.agent.info.steps)
++               && openChecklist(loaded)) return "check" as const
++             return "idle" as const
+           }),
+           Retry: Effect.fnUntraced(function* (outcome) {
+             retryAttempt = outcome.decision.attempt
+@@ -370,7 +422,7 @@ const layer = Layer.effect(
+                   message: "Response still truncated after two output token limit continuations",
+                 },
+               })
+-            if (outcome.needsContinuation) return true
++             if (outcome.needsContinuation) return "continue" as const
+             yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: CONTINUE_AFTER_OUTPUT_LIMIT })
+             assistantMessageID = SessionMessage.ID.create()
+           }),
+diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
+index da69c87ff06d091532a4e4a12419c7e65b5c5282..41c08fcc0d6eb7bc0e57057f7996b85bb0e29681 100644
+--- a/packages/core/src/session/runner/step.ts
++++ b/packages/core/src/session/runner/step.ts
+@@ -28,7 +28,7 @@ import { createLLMEventPublisher } from "./publish-llm-event.js"
+ import { SessionRunnerRetry } from "./retry.js"
+
+ export type Outcome = Data.TaggedEnum<{
+-  Completed: { readonly needsContinuation: boolean }
++  Completed: { readonly needsContinuation: boolean; readonly stopped?: boolean }
+   Retry: {
+     readonly error: SessionError.Error
+     readonly decision: SessionRunnerRetry.Decision
+@@ -42,6 +42,7 @@ export const Outcome = Data.taggedEnum<Outcome>()
+
+ interface Input {
+   readonly isLocationClosed: () => boolean
++  readonly inspectStop?: boolean
+   /** Why the execution is being interrupted, once it is: `"user"` when someone stopped it. */
+   readonly interruption?: () => "user" | "shutdown" | undefined
+   /** Whether this server is handing its process daemon over to the next one (see `PersistentPty.handoffPrepared`). */
+@@ -327,7 +328,10 @@ export const make = Effect.gen(function* () {
+         if (record.failure) return yield* new StepFailedError({ error: record.failure })
+         const needsContinuation = input.prepared.request.toolChoice?.type !== "none" && record.needsContinuation
+         if (record.finish?.finish === "length") return Outcome.OutputLimit({ needsContinuation })
+-        return Outcome.Completed({ needsContinuation })
++        return Outcome.Completed({
++          needsContinuation,
++          ...(input.inspectStop && record.finish?.finish === "stop" ? { stopped: true } : {}),
++        })
+       }),
+     )
+   }, Effect.scoped)

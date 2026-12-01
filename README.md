@@ -176,21 +176,18 @@ missing-docstring policy. See [0.3.3 validation](docs/best-context7-validation.m
 | Build: implementation, tests and integration | `openai/gpt-6.2-sol#medium` (Low selectable) |
 | Optional Plan / independent Reviewer | `openai/gpt-6.2-sol#medium` |
 | Specialist: complex scoped implementation or critical analysis | `openai/gpt-6.2-sol#medium` |
-| General | `opencode-go/longcat-2.0` |
+| General | `opencode-go/qwen3.7-plus` (Governor can select Sol for a new delegation) |
 | Explore | `opencode-go/mimo-v2.6-flash` |
 | Title | `openai/gpt-6-luna#low` |
 | Summary / compaction (continuity retained) | `opencode-go/minimax-m3` |
 
 Build executes ChatGPT-prepared work, validates supplied commands against the
 actual code and permissions, and reports verification evidence. Small tasks stay
-local. Normal work uses two or three useful independent lanes. Suitable structured
-mandates prefer Explore, two separate General sessions and Specialist, with disjoint
-writer files, followed by Reviewer after implementation. General is reused, not
-duplicated as Coder A/B. Fewer lanes are correct when four useful independent jobs
-do not exist; the coordinator explains why. Plan remains optional, not a routine
-second planning cycle. There is no fixed fanout, router, scheduler, hook or automatic
-high/max escalation. `shared/best-hybrid.md` supplements BEST only; FREE's own
-`shared/free-hybrid.md` supplement is described below.
+local. Delegate only work with a concrete benefit, using disjoint writer scopes
+and native child completion. Build owns integration and final checks.
+Plan remains optional, not a second planning cycle. The Governor controls
+quota admission and qualified Sol effort. `shared/best-hybrid.md` supplements
+BEST only; FREE's own `shared/free-hybrid.md` supplement is described below.
 BEST prioritizes the smallest readable, safe solution with demonstrated necessity
 for each addition. Significant changes require a concrete minimalism review;
 unnecessary abstractions must be removed before delivery. These are native agent
@@ -198,9 +195,9 @@ instructions, not a custom enforcement gate or a universal behavior guarantee.
 Subscriptions combine **across agents**, not inside one model request; this is
 not a measured savings or comparative model-performance claim.
 
-V2 drops a variant placed only on the root `model`, so BEST also sets Sol's native
-per-model `settings.reasoningEffort: low`. Build selects `#low`; Plan/Reviewer/Specialist
-select `#medium`. Explicit session/CLI variants take precedence. Setup changes
+Build defaults to Medium; the Governor can use Low for simple work and
+qualified High for complex work without changing the saved selection.
+Explicit session/CLI variants take precedence. Setup changes
 defaults for new sessions, not stored historical selections: use `/models` there.
 Changing a primary agent alone may retain the session model; children use their
 own configured models. For an explicit planning run:
@@ -252,17 +249,14 @@ unchanged. Setup regenerates these native V2 rules, including agent exceptions.
 
 ## CLI and storage
 
-On OpenCode 2.3.2, start BEST with `opencode-team best` and use
-`/goal <objective>` for a multi-step mandate. Give the current checkpoint,
-remaining acceptance checks and the scope already authorized. The native
-reviewer can continue unfinished work; it cannot grant approvals. Use
-`/goal pause` to stop the goal. For simple tasks, send a normal prompt.
-
-On 2.3.2, ordinary prompts do not activate GoalPlugin, even for a multi-step
-mandate. Goal creation goes through the native slash-command callback; the
-prompt hook can change the input but does not convert it into a command.
-BEST does not infer consent to additional review turns or activate goals
-implicitly.
+Start BEST with `opencode-team best` and send the mandate normally.
+Packaged BEST can check a current open execution checklist once before
+going idle. This uses one extra model request in the same execution, without
+a synthetic prompt, separate reviewer or new prompt length limit. A checklist
+cannot grant permission.
+Informational requests with no new actionable checklist do not get an
+extra pass. See the [completion evaluation](docs/best-completion-evaluation.md)
+for the exact conditions and limits.
 
 ```sh
 opencode-team start best run "Explain this project"
