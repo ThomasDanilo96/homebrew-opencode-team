@@ -39,7 +39,7 @@ No dependency added or removed and no change to FREE.
 
 The [V2 loader contract](https://opencode.ai/docs/build/plugins/migrate-v1)
 does not run V1 hooks by changing a config key. V2 source shape is not a
-runtime qualification. Of the external candidates, only RTK OSS and ast-grep
+runtime qualification. In the first pass, only RTK OSS and ast-grep
 were executed, in a sandbox without personal data or credentials. CLI tests
 had no network; the RTK hook test used a loopback-only scripted provider
 (two requests, no live model). The other decisions are source-based safety,
@@ -98,3 +98,113 @@ Handoff, Session Guard, launcher and packaging fixtures). After review,
 `maintenance` passed with 16 evidence tests, including the new directory
 regression, and `best-native` passed 28 tests. The guarded `quota` target
 passed 121 tests. Ruff passed on the changed Python files.
+
+## Follow-up: selection before the model, not after execution
+
+The follow-up did not rerun release or Team regression tests or change
+BEST instructions. External code ran against synthetic files, with no
+personal home, credentials or provider access. Context Mode and DCP were
+the integrity-checked npm artifacts; Token Optimizer was the pinned V2
+source, not the unrelated V1 npm artifact. Dependency installation
+disabled lifecycle scripts.
+
+### Selective RTK
+
+Explicit `rtk git status --untracked-files=all`, without a hook or proxy,
+preserved all 91 paths, including the sentinel last path. Nine runs per
+command on the same local fixture:
+
+| Mode | Output bytes | Median wall | Median child CPU |
+|---|---:|---:|---:|
+| Plain Git status | 1,517 | 9.17 ms | 6.80 ms |
+| Git `--short --branch` | 1,468 | 9.00 ms | 6.59 ms |
+| Explicit RTK | 1,515 | 14.55 ms | 11.14 ms |
+
+This leaves explicit RTK viable for discretionary summaries where loss
+is acceptable, but does not justify installing or requiring it in BEST.
+The native compact mode was both smaller and faster on this task.
+
+### Actual Team 2.3.2 host, scripted provider
+
+The test required the first and second observed warning to remain
+distinguishable and a common warning to stay visible. A normal Team
+server, not a mock plugin adapter, executed the tools. Context Mode was
+tested both with its default interception and as an explicit tool.
+Token Optimizer was tested with rotation and its RTK rules disabled.
+DCP was tested with auto-update disabled. The provider was loopback;
+input sizes below are serialized message bytes, not billable tokens.
+
+| Mode | Final request bytes | Requests | Both changed observations visible |
+|---|---:|---:|---|
+| Native broad shell read | 39,295 | 3 | Yes |
+| Native scoped shell read | 3,063 | 3 | Yes |
+| Context Mode, same broad read | 4,230 | 3 | No: both reads refused and redirected |
+| Context Mode, explicit `ctx_execute` with scoped predicate | 3,398 | 3 | Yes |
+| DCP, broad read | 39,263 | 3 | Yes |
+| Token Optimizer, broad read | 39,287 | 3 | Yes |
+
+For identical repeated outputs, DCP kept both occurrences (39,291 vs
+39,303 native bytes), while Token Optimizer reduced the final request to
+21,345 bytes and retained one full occurrence. That is a genuine win in
+that mode. But after the host completed manual compaction with its
+supported `keep: 0` setting, a fresh identical read produced a stub
+saying that the original was still in context. The next request had
+**neither warning**; native retained both from the freshly executed
+read. The final request was 3,050 vs 21,011 bytes, but not equivalent.
+This is a demonstrated coverage regression, not a claim that the
+default BEST compaction always drops the original. Do not layer these
+plugins: producer-side selection already achieved the smallest complete
+request on the changing-log fixture, and stacking cannot fix a missing
+observation.
+
+### Index and Rune
+
+- The exact Castorinop fork has no verified published V2 build. The
+  maintained Helweg 0.40.2 CLI was executed as a separate comparator: with
+  an explicitly configured synthetic loopback embedding endpoint,
+  dry-run parsed two files/two chunks with zero embedding requests.
+  Indexing and querying took 301 ms and 251 ms including CLI startup,
+  two embedding requests total, and returned the expected `labels.ts`
+  top hit. Native literal search already locates this fixture without
+  parsing, embeddings or a durable index. The vector service was
+  deterministic, not evidence of semantic relevance on real projects.
+  The local npm installation occupied 484 MiB; no dedicated index,
+  credentials, or embedding service is added to BEST.
+- Rune dev-520 is a client, not an input optimization. Its explicit
+  [`--server` path](https://github.com/anomalyco/opencode-rune/blob/v0.0.0-dev-520/apps/desktop/src/workspace/servers/sidecar/mod.rs#L49-L73)
+  bypasses managed-server replacement; app state still needs
+  [`RUNE_DIRS_ROOT`](https://github.com/anomalyco/opencode-rune/blob/v0.0.0-dev-520/apps/desktop/src/workspace/system/dirs.rs#L9-L16).
+  Prefer the existing TUI; the connect-only path is an optional UI
+  evaluation, not an equivalence or performance claim. No Rune GUI or
+  service was started.
+
+### Live BEST measurement and deletion decisions
+
+Two new archived, ordinary BEST sessions, actual GPT‑6.2 Sol Medium,
+same 239-line synthetic CI log, one shell command each. Both returned
+all four acceptance lines with their original line numbers and the
+correct total, with no follow-up. The controlled variable was the
+explicitly requested command, not the model or instructions.
+
+| BEST trial | Output bytes | Build steps | Wall | Noncached input | Cache reads | Output tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| Full numbered log | 20,118 | 2 | 14.29 s | 53,657 | 47,360 | 82 |
+| Native scoped extraction | 129 | 2 | 12.97 s | 48,511 | 47,360 | 90 |
+
+Observed difference: **5,146 fewer noncached input tokens (9.6%)** with
+the same cached input and request count. This quantifies selection
+for an evidence retrieval task, not universal end-to-end speed or quota
+savings. For diagnosis with unknown signals, retain the native complete
+output and read the parts needed rather than prefiltering by guesswork.
+
+No experiment made a proprietary component redundant. Native output
+retention already replaced the old Team output-GC worker; the remaining
+legacy label is only for explicit retirement. AI Handoff redacts what
+leaves the session and is not an output-retention service. Native stats
+already provide the historical aggregates used by Team; the Governor's
+transport/request records and the offline `best-routing.mjs`
+availability/ledger interface are different contracts. Do not delete the
+offline interface without evidence that its separately deployed copy
+is unused. Completion, quota, review, rollback and Guard remain the
+owners of their respective policies. No plugin or production code change
+is justified by the follow-up.
