@@ -1,6 +1,82 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerReport, renderMarkdown } from '../shared/session-report/report.mjs';
+import serverReport from '../shared/session-report/server.js';
+
+test('native Handoff registers seven exports and advances only on a matching explicit confirmation', async () => {
+  const { ctx } = fixture();
+  const client = ctx.client;
+  const commands = new Map(), stored = new Map(), imported = new Map();
+  let importFails = false, storeFails = false;
+  let hook;
+  for (const method of ['get', 'status']) client.vcs[method] = () => assert.fail('Read VCS in the invoking child Location');
+  const get = client.session.get;
+  client.session.get = async (input) => imported.get(input.sessionID)?.info ?? get(input);
+  client.session.remove = async ({ sessionID }) => { assert.ok(imported.delete(sessionID)); };
+  const list = client.message.list;
+  client.message.list = async (input) => imported.has(input.sessionID)
+    ? { data: imported.get(input.sessionID).messages } : list(input);
+  const oldConfig = process.env.OPENCODE_CONFIG_DIR;
+  const oldXdg = process.env.XDG_CONFIG_HOME;
+  try {
+    process.env.OPENCODE_CONFIG_DIR = '/fixture/best/v2';
+    process.env.XDG_CONFIG_HOME = '/fixture/best/v2/xdg-config';
+    await serverReport.setup({
+      ...client,
+      location: { directory: '/fixture/child' },
+      command: { transform: async (register) => register({ add: (def) => commands.set(def.name, def) }) },
+      session: { ...client.session, hook: async (_, callback) => { hook = callback; } },
+      experimental: { ...client.experimental, sessionImport: async (payload) => {
+        if (importFails) throw new Error('Rejected import payload');
+        imported.set(payload.info.id, payload);
+        return { data: payload.info };
+      } },
+      storage: { get: async (key) => stored.get(key), set: async (key, value) => {
+        if (storeFails) throw new Error('Rejected receipt');
+        stored.set(key, structuredClone(value));
+      } },
+    });
+  } finally {
+    if (oldConfig === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+    else process.env.OPENCODE_CONFIG_DIR = oldConfig;
+    if (oldXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = oldXdg;
+  }
+  assert.deepEqual([...commands.keys()].sort(), [
+    'copia-resoconto', 'handoff', 'handoff-confirm', 'handoff-incrementale', 'handoff-incrementale-json',
+    'handoff-json', 'handoff-sessione', 'handoff-sessione-json',
+  ]);
+  const invoke = (name, sessionID, text = '') => commands.get(name).execute({ sessionID, prompt: { text } });
+  await invoke('handoff-json', 'root');
+  const [reportID, exported] = imported.entries().next().value;
+  assert.equal(exported.info.parentID, undefined);
+  assert.equal(exported.messages[0].metadata.background, true);
+  assert.equal(JSON.parse(exported.messages[0].output.output).context.session, 'root');
+  assert.doesNotMatch(exported.messages[0].output.output, /hidden-multiline|DO_NOT_COPY/);
+  assert.equal(stored.get('mobile-handoff').checkpoints.root, undefined);
+  for (const failure of ['import', 'storage']) {
+    importFails = failure === 'import';
+    storeFails = failure === 'storage';
+    await assert.rejects(() => invoke('handoff-incrementale', 'root'), /AI Handoff/);
+    assert.deepEqual([...imported.keys()], [reportID]);
+    assert.equal(stored.get('mobile-handoff').pending.id, reportID);
+  }
+  importFails = storeFails = false;
+  await assert.rejects(() => invoke('handoff-confirm', 'stranger', reportID), /conferma/i);
+  await assert.rejects(() => hook({ sessionID: reportID, prompt: { text: 'genera' } }), /sola lettura/i);
+  await invoke('handoff-confirm', reportID);
+  assert.ok(stored.get('mobile-handoff').checkpoints.root);
+  await invoke('handoff-incrementale', 'root');
+  assert.equal(imported.size, 1);
+  assert.notEqual(imported.keys().next().value, reportID);
+  const secondID = imported.keys().next().value;
+  await assert.rejects(() => hook({ sessionID: 'root', prompt: { text: '/handoff-sessione-json' } }), /pronto/);
+  const thirdID = imported.keys().next().value;
+  assert.notEqual(thirdID, secondID);
+  await assert.rejects(() => invoke('handoff-confirm', 'root', secondID), /conferma/i);
+  await assert.rejects(() => hook({ sessionID: thirdID, prompt: { text: '/handoff-confirm' } }), /copia confermata/);
+  assert.equal(stored.get('mobile-handoff').pending.checkpoint, undefined);
+});
 
 const text = (value) => ({ type: 'text', text: value });
 const shell = (command, exit, output = '') => ({
@@ -163,7 +239,7 @@ function fixture({ fromChild = false, failCopy = false, checkpoints = {}, confir
     return confirmed;
   }, { profile: 'best', checkpoints, saveCheckpoint: async (id, value) => { checkpoints[id] = value; } });
   const commands = Object.fromEntries(layer().commands.map((command) => [command.slash.name, command]));
-  return { command: commands.handoff, commands, copies, toasts, calls, updates, checkpoints };
+  return { ctx, command: commands.handoff, commands, copies, toasts, calls, updates, checkpoints };
 }
 
 test('copies the parent objective and native file, commit, test and approval evidence', async () => {

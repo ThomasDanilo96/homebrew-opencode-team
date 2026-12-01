@@ -293,9 +293,6 @@ explicit profile-local connections, not ambient credentials.
 
 ### OpenCode Team AI Handoff
 
-AI Handoff is currently TUI-only. Pairing BEST over OpenTunnel does not install
-its TUI commands on iPhone or remote Desktop. See the [V2 compatibility notes](docs/opencode-v2-compatibility.md#ai-handoff-on-mobile-and-desktop).
-
 In a BEST or FREE session, open `Ctrl+P` and search **AI Handoff**, or use:
 
 | Scope | Markdown | JSON (schema version 1) |
@@ -317,6 +314,17 @@ Native TUI storage keeps only the checkpoint ID and bounded evidence
 fingerprints in the profile's private state directory. The checkpoint advances
 only when the host confirms the clipboard write; an unconfirmed terminal write
 does not count.
+
+On Team runtimes with server-side Handoff, enter the same command in the mobile
+work session, then open the new **AI Handoff · Markdown/JSON** session from
+Recent Sessions. Use the app's Markdown export or copy the output from that
+session. After copying, send `/handoff-confirm` **in the report session** (or
+`/handoff-confirm SESSION_ID` from the originating work session). Preview,
+generation and export never confirm a copy. Mobile maintains a separate
+checkpoint from the TUI and retains one unchanged report per profile.
+If the app submits a slash command as a chat message, it may show a send
+error: the server rejects prompt admission deliberately. Check Recent
+Sessions for the report before retrying.
 
 Markdown and JSON use the same read-only extractor. It distinguishes
 **OBSERVED** evidence, **REPORTED** statements and **UNKNOWN** facts, with native

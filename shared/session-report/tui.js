@@ -1,7 +1,7 @@
 import { Plugin } from '@opencode/plugin/tui';
 import { createClipboard, createHostClipboard, createRendererClipboardAdapter } from '@opentui/core';
 import { basename, dirname, join } from 'node:path';
-import { registerReport } from './report.mjs';
+import { registerReport, rememberCheckpoint } from './report.mjs';
 
 export default Plugin.define({
   id: 'opencode-team.session-report',
@@ -24,10 +24,7 @@ export default Plugin.define({
       profile,
       get checkpoints() { return state.sessions; },
       saveCheckpoint: (id, checkpoint) => update((draft) => {
-        const sessions = draft.sessions && typeof draft.sessions === 'object' ? draft.sessions : {};
-        delete sessions[id];
-        sessions[id] = checkpoint;
-        draft.sessions = Object.fromEntries(Object.entries(sessions).slice(-16));
+        draft.sessions = rememberCheckpoint(draft.sessions, id, checkpoint);
       }),
     });
     return () => clipboard.dispose();

@@ -2,6 +2,7 @@
   "name": "opencode-team.session-report",
   "type": "module",
   "exports": {
+    ".": "./server.js",
     "./tui": "./tui.js"
   }
 }

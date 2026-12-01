@@ -1112,23 +1112,37 @@ export function renderMarkdown(report) {
   ].join('\n');
 }
 
+export const handoffCommands = [
+  ['latest', 'ultimo incarico', 'handoff'],
+  ['session', 'intera sessione', 'handoff-sessione'],
+  ['incremental', 'incrementale', 'handoff-incrementale'],
+].flatMap(([scope, title, name]) => [false, true].map((json) => ({
+  scope, json, name: `${name}${json ? '-json' : ''}`,
+  title: `AI Handoff: ${title}${json ? ' (JSON)' : ''}`,
+  aliases: scope === 'latest' && !json ? ['copia-resoconto'] : [],
+})));
+
+export function reportText(report, json) {
+  return json ? `${JSON.stringify(report, null, 2)}\n` : renderMarkdown(report);
+}
+
+export function rememberCheckpoint(sessions, id, checkpoint) {
+  const entries = Object.entries(sessions && typeof sessions === 'object' ? sessions : {}).filter(([key]) => key !== id);
+  return Object.fromEntries([...entries, [id, checkpoint]].slice(-16));
+}
+
 export function registerReport({ client, ui, keymap }, writeClipboard, settings = {}) {
   const current = () => ui.router.current();
   let copying = false;
   keymap.layer(() => ({
     mode: 'global',
-    commands: [
-      ['latest', 'ultimo incarico', 'handoff'],
-      ['session', 'intera sessione', 'handoff-sessione'],
-      ['incremental', 'incrementale', 'handoff-incrementale'],
-    ].flatMap(([scope, title, name]) => [false, true].map((json) => ({
-      id: scope === 'latest' && !json ? 'opencode-team.copy-report' : `opencode-team.${name}${json ? '-json' : ''}`,
-      title: `AI Handoff: ${title}${json ? ' (JSON)' : ''}`,
+    commands: handoffCommands.map(({ scope, title, name, json, aliases }) => ({
+      id: scope === 'latest' && !json ? 'opencode-team.copy-report' : `opencode-team.${name}`,
+      title,
       group: 'Sessione',
       palette: true,
       // Also intercept a manually typed or pasted slash command before native prompt submission.
-      slash: { name: `${name}${json ? '-json' : ''}`, arguments: true,
-        ...(scope === 'latest' && !json ? { aliases: ['copia-resoconto'] } : {}) },
+      slash: { name, arguments: true, ...(aliases.length ? { aliases } : {}) },
       enabled: () => current().type === 'session',
       async run() {
         const route = current();
@@ -1136,7 +1150,7 @@ export function registerReport({ client, ui, keymap }, writeClipboard, settings 
         copying = true;
         try {
           const { report, checkpoint } = await buildHandoff(client, route.sessionID, scope, settings);
-          const confirmed = await writeClipboard(json ? `${JSON.stringify(report, null, 2)}\n` : renderMarkdown(report));
+          const confirmed = await writeClipboard(reportText(report, json));
           if (confirmed === false) {
             ui.toast.show({ variant: 'warning', message: 'Copia inviata al terminale, non confermata. Checkpoint invariato.' });
             return;
@@ -1153,6 +1167,6 @@ export function registerReport({ client, ui, keymap }, writeClipboard, settings 
           copying = false;
         }
       },
-    }))),
+    })),
   }));
 }

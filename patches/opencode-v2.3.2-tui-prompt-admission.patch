@@ -667,3 +667,412 @@ index da69c87ff06d091532a4e4a12419c7e65b5c5282..41c08fcc0d6eb7bc0e57057f7996b85b
        }),
      )
    }, Effect.scoped)
+diff --git a/packages/core/src/plugin/host.ts b/packages/core/src/plugin/host.ts
+--- a/packages/core/src/plugin/host.ts
++++ b/packages/core/src/plugin/host.ts
+@@ -7,5 +7,5 @@
+ import type { Event } from "@opencode/schema/event"
+ import { ServerConfig } from "@opencode/schema/mcp"
+ import { App } from "../app.js"
+-import { Effect, Schema, Stream } from "effect"
++import { Effect, Option, Schema, Stream } from "effect"
+ import { Agent } from "../agent.js"
+@@ -16,4 +16,5 @@
+ import { Integration } from "../integration.js"
+ import { IntegrationConnection } from "../integration/connection.js"
++import { Job } from "../job.js"
+ import { KV } from "../kv.js"
+ import { Location } from "../location.js"
+@@ -22,5 +23,8 @@
+ import { Mcp } from "../mcp/index.js"
+ import { Session } from "../session.js"
++import { SessionBackground } from "../session/background.js"
+ import { InstructionEntry } from "../session/instruction-entry.js"
++import { SessionMessagePage } from "../session/message-page.js"
++import { SessionTransfer } from "../session/transfer.js"
+ import { PersistentPty } from "../persistent-pty.js"
+ import { Provider } from "../provider.js"
+@@ -75,4 +79,6 @@
+   const hooks = yield* PluginHooks.Service
+   const sessions = yield* Session.Service
++  const sessionTransfer = yield* SessionTransfer.Service
++  const jobs = yield* Job.Service
+   const instructionEntries = yield* InstructionEntry.Service
+   const persistentPty = yield* PersistentPty.Service
+@@ -285,4 +291,19 @@
+     },
+     experimental: {
++      job: {
++        list: Effect.fnUntraced(function* (query) {
++          if (query?.sessionID !== undefined) yield* sessions.get(query.sessionID)
++          return yield* SessionBackground.list(
++            jobs,
++            { get: (sessionID) => sessions.get(sessionID).pipe(Effect.option, Effect.map(Option.getOrUndefined)) },
++            query,
++          )
++        }),
++      },
++      sessionImport: (input) =>
++        sessionTransfer.import({
++          data: { info: input.info, messages: input.messages },
++          location: input.location ?? { directory: AbsolutePath.make(process.cwd()) },
++        }),
+       terminal: {
+         read: (input) => persistentPty.read(input.sessionID, input.lines),
+@@ -565,7 +586,17 @@
+         ),
+     },
++    message: {
++      list: Effect.fnUntraced(function* (query) {
++        const input = yield* SessionMessagePage.input(query)
++        return SessionMessagePage.output(yield* sessions.messages(input), input.order)
++      }),
++    },
+     session: {
+       hook: (name, callback, options) => hooks.register("session", name, callback, options),
+       list: sessions.list,
++      active: () =>
++        sessions.active.pipe(
++          Effect.map((active) => Object.fromEntries(Array.from(active, (id) => [id, { type: "running" as const }]))),
++        ),
+       create: (input) =>
+         sessions.create({
+@@ -656,4 +687,6 @@
+   PluginHooks.node,
+   Session.node,
++  SessionTransfer.node,
++  Job.node,
+   InstructionEntry.node,
+   PersistentPty.node,
+diff --git a/packages/core/src/session/message-page.ts b/packages/core/src/session/message-page.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/session/message-page.ts
+@@ -0,0 +1,53 @@
++export * as SessionMessagePage from "./message-page.js"
++
++import { Effect, Option, Schema } from "effect"
++import { SessionMessage } from "./message.js"
++import type { SessionStore } from "./store.js"
++
++export class InvalidCursorError extends Schema.TaggedError<InvalidCursorError>()(
++  "SessionMessagePage.InvalidCursorError",
++  { message: Schema.String },
++) {}
++
++const Cursor = Schema.Struct({
++  id: SessionMessage.ID,
++  order: Schema.Union([Schema.Literal("asc"), Schema.Literal("desc")]),
++  direction: Schema.Union([Schema.Literal("previous"), Schema.Literal("next")]),
++})
++
++const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(Cursor))
++
++export const input = Effect.fnUntraced(function* (
++  query: Omit<SessionStore.MessagesInput, "cursor"> & { readonly cursor?: string },
++) {
++  if (query.cursor && query.order !== undefined)
++    return yield* new InvalidCursorError({ message: "Cursor cannot be combined with order" })
++  const decoded = query.cursor
++    ? (Option.getOrUndefined(decodeCursor(Buffer.from(query.cursor, "base64url").toString("utf8"))) ??
++      (yield* new InvalidCursorError({ message: "Invalid cursor" })))
++    : undefined
++  return {
++    sessionID: query.sessionID,
++    limit: query.limit ?? 50,
++    order: decoded?.order ?? query.order ?? "desc",
++    type: query.type,
++    cursor: decoded ? { id: decoded.id, direction: decoded.direction } : undefined,
++  }
++})
++
++export function output<Message extends { readonly id: SessionMessage.ID }>(
++  messages: ReadonlyArray<Message>,
++  order: "asc" | "desc",
++) {
++  const encode = (message: Message, direction: "previous" | "next") =>
++    Buffer.from(JSON.stringify({ id: message.id, order, direction })).toString("base64url")
++  const first = messages[0]
++  const last = messages.at(-1)
++  return {
++    data: messages,
++    cursor: {
++      previous: first ? encode(first, "previous") : undefined,
++      next: last ? encode(last, "next") : undefined,
++    },
++  }
++}
+diff --git a/packages/core/test/plugin/fixture.ts b/packages/core/test/plugin/fixture.ts
+--- a/packages/core/test/plugin/fixture.ts
++++ b/packages/core/test/plugin/fixture.ts
+@@ -31,4 +31,5 @@
+ import { Provider } from "@opencode/core/provider"
+ import { Session } from "@opencode/core/session"
++import { SessionTransfer } from "@opencode/core/session/transfer"
+ import { SharedCache } from "@opencode/core/shared-cache"
+ import { InstructionEntry } from "@opencode/core/session/instruction-entry"
+@@ -128,4 +129,5 @@
+       Mcp.node,
+       Session.node,
++      SessionTransfer.node,
+       SharedCache.node,
+       InstructionEntry.node,
+diff --git a/packages/core/test/plugin/host.ts b/packages/core/test/plugin/host.ts
+--- a/packages/core/test/plugin/host.ts
++++ b/packages/core/test/plugin/host.ts
+@@ -70,4 +70,6 @@
+     event: { subscribe: events(overrides.event?.subscribe ?? (() => Stream.empty)) },
+     experimental: overrides.experimental ?? {
++      job: { list: () => Effect.die("unused experimental.job.list") },
++      sessionImport: () => Effect.die("unused experimental.sessionImport"),
+       terminal: {
+         read: () => Effect.die("unused experimental.terminal.read"),
+@@ -117,4 +119,5 @@
+       reload: () => Effect.die("unused mcp.reload"),
+     },
++    message: overrides.message ?? { list: () => Effect.die("unused message.list") },
+     permission: overrides.permission ?? {
+       hook: () => Effect.die("unused permission.hook"),
+@@ -180,4 +183,5 @@
+       hook: overrides.session?.hook ?? (() => Effect.die("unused session.hook")),
+       list: overrides.session?.list ?? (() => Effect.die("unused session.list")),
++      active: overrides.session?.active ?? (() => Effect.die("unused session.active")),
+       create: overrides.session?.create ?? (() => Effect.die("unused session.create")),
+       get: overrides.session?.get ?? (() => Effect.die("unused session.get")),
+diff --git a/packages/core/test/plugin/session-list.test.ts b/packages/core/test/plugin/session-list.test.ts
+--- a/packages/core/test/plugin/session-list.test.ts
++++ b/packages/core/test/plugin/session-list.test.ts
+@@ -51,2 +51,40 @@
+   }),
+ )
++
++it.live("Promise plugins import and page a projected transcript without starting execution", () =>
++  Effect.gen(function* () {
++    const plugins = yield* Plugin.Service
++    const context = yield* PluginHost.make(plugins, "test")
++    yield* PluginPromise.fromPromise({
++      id: "test.session-transcript",
++      async setup(ctx) {
++        const template = await ctx.session.create({ title: "Transcript template" })
++        const sessionID = Session.ID.create()
++        const location = { directory: ctx.location.directory }
++        const messages = [
++          { id: "msg_first", type: "user", text: "First", time: { created: 3 } },
++          { id: "msg_notice", type: "synthetic", text: "Background notice", time: { created: 2 } },
++          { id: "msg_last", type: "user", text: "Last", time: { created: 1 } },
++        ] as const
++        const input = { info: { ...template, id: sessionID }, messages, location }
++        const imported = await ctx.experimental.sessionImport(input)
++        expect(imported.id).toBe(sessionID)
++        expect(imported.location).toEqual(location)
++        expect((await ctx.session.active())[sessionID]).toBeUndefined()
++        expect(await ctx.experimental.job.list({ sessionID, descendants: true })).toEqual([])
++        await expect(ctx.experimental.sessionImport(input)).rejects.toThrow()
++
++        const filter = { sessionID, limit: 1, type: "user" } as const
++        const first = await ctx.message.list({ ...filter, order: "asc" })
++        expect(first.data).toEqual([messages[0]])
++        if (!first.cursor.next) throw new Error("Expected a next cursor")
++        const second = await ctx.message.list({ ...filter, cursor: first.cursor.next })
++        expect(second.data).toEqual([messages[2]])
++        if (!second.cursor.previous) throw new Error("Expected a previous cursor")
++        expect(await ctx.message.list({ ...filter, cursor: second.cursor.previous })).toEqual(first)
++        await expect(ctx.message.list({ ...filter, cursor: first.cursor.next, order: "asc" })).rejects.toThrow()
++        await expect(ctx.message.list({ ...filter, cursor: "invalid" })).rejects.toThrow()
++      },
++    }).effect(context)
++  }),
++)
+diff --git a/packages/plugin/src/effect/plugin.ts b/packages/plugin/src/effect/plugin.ts
+--- a/packages/plugin/src/effect/plugin.ts
++++ b/packages/plugin/src/effect/plugin.ts
+@@ -1,3 +1,10 @@
+-import type { CredentialApi, ExperimentalApi, ExperimentalGenerateApi, PluginApi } from "@opencode/client/effect/api"
++import type {
++  CredentialApi,
++  ExperimentalApi,
++  ExperimentalGenerateApi,
++  ExperimentalSessionApi,
++  MessageApi,
++  PluginApi,
++} from "@opencode/client/effect/api"
+ import type { Location } from "@opencode/schema/location"
+ import type { Effect, Scope } from "effect"
+@@ -35,4 +42,7 @@
+   readonly event: EventDomain
+   readonly experimental: {
++    readonly job: ExperimentalApi<unknown>["job"]
++    /** Import a projected transcript without starting a session execution. */
++    readonly sessionImport: ExperimentalSessionApi<unknown>["import"]
+     readonly terminal: Pick<ExperimentalApi<unknown>["persistentPty"], "read">
+     /** Stateless generation with a model and a prompt: no session, history or tools. Video jobs are server-only for now. */
+@@ -42,4 +52,5 @@
+   readonly integration: IntegrationDomain
+   readonly mcp: MCPDomain
++  readonly message: MessageApi<unknown>
+   readonly model: ModelDomain
+   /** @deprecated Use `experimental.generate.text`. */
+diff --git a/packages/plugin/src/effect/session.ts b/packages/plugin/src/effect/session.ts
+--- a/packages/plugin/src/effect/session.ts
++++ b/packages/plugin/src/effect/session.ts
+@@ -221,4 +221,5 @@
+   SessionApi<unknown>,
+   | "list"
++  | "active"
+   | "create"
+   | "get"
+diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
+--- a/packages/plugin/src/promise/adapter.ts
++++ b/packages/plugin/src/promise/adapter.ts
+@@ -232,4 +232,5 @@
+         const IntegrationEndpoints = ClientApi.groups["server.integration"].endpoints
+         const McpEndpoints = ClientApi.groups["server.mcp"].endpoints
++        const MessageEndpoints = ClientApi.groups["server.message"].endpoints
+         const ModelEndpoints = ClientApi.groups["server.model"].endpoints
+         const PluginEndpoints = ClientApi.groups["server.plugin"].endpoints
+@@ -342,4 +343,8 @@
+           },
+           experimental: {
++            job: {
++              list: adaptApiMethod(ExperimentalEndpoints["job.list"], host.experimental.job.list),
++            },
++            sessionImport: adaptApiMethod(SessionEndpoints["session.import"], host.experimental.sessionImport),
+             terminal: {
+               read: adaptApiMethod(ExperimentalEndpoints["persistentPty.read"], host.experimental.terminal.read),
+@@ -377,4 +382,7 @@
+             text: adaptApiMethod(GenerateEndpoints["generate.text"], host.generate.text),
+           },
++          message: {
++            list: adaptApiMethod(MessageEndpoints["session.messages"], host.message.list),
++          },
+           model: {
+             list: adaptApiMethod(ModelEndpoints["model.list"], host.model.list),
+@@ -633,4 +641,5 @@
+               ),
+             list: adaptApiMethod(SessionEndpoints["session.list"], host.session.list),
++            active: adaptApiMethod(SessionEndpoints["session.active"], host.session.active),
+             create: adaptApiMethod(SessionEndpoints["session.create"], host.session.create),
+             get: adaptApiMethod(SessionEndpoints["session.get"], host.session.get),
+diff --git a/packages/plugin/src/promise/plugin.ts b/packages/plugin/src/promise/plugin.ts
+--- a/packages/plugin/src/promise/plugin.ts
++++ b/packages/plugin/src/promise/plugin.ts
+@@ -35,4 +35,7 @@
+   readonly event: EventDomain
+   readonly experimental: {
++    readonly job: OpenCodeClient["experimental"]["job"]
++    /** Import a projected transcript without starting a session execution. */
++    readonly sessionImport: OpenCodeClient["experimental"]["session"]["import"]
+     readonly terminal: Pick<OpenCodeClient["experimental"]["persistentPty"], "read">
+     /** Stateless generation with a model and a prompt: no session, history or tools. Video jobs are server-only for now. */
+@@ -42,4 +45,5 @@
+   readonly integration: IntegrationDomain
+   readonly mcp: MCPDomain
++  readonly message: OpenCodeClient["message"]
+   readonly model: ModelDomain
+   /** @deprecated Use `experimental.generate.text`. */
+diff --git a/packages/plugin/src/promise/session.ts b/packages/plugin/src/promise/session.ts
+--- a/packages/plugin/src/promise/session.ts
++++ b/packages/plugin/src/promise/session.ts
+@@ -221,4 +221,5 @@
+   SessionApi,
+   | "list"
++  | "active"
+   | "create"
+   | "get"
+diff --git a/packages/server/src/handlers/message.ts b/packages/server/src/handlers/message.ts
+--- a/packages/server/src/handlers/message.ts
++++ b/packages/server/src/handlers/message.ts
+@@ -1,5 +1,5 @@
+-import { SessionMessage } from "@opencode/core/session/message"
++import { SessionMessagePage } from "@opencode/core/session/message-page"
+ import { Session } from "@opencode/core/session"
+-import { Effect, Option, Schema } from "effect"
++import { Effect } from "effect"
+ import { HttpServerResponse } from "effect/http"
+ import { HttpApiBuilder } from "effect/http-api"
+@@ -11,22 +11,3 @@
+
+-const DefaultMessagesLimit = 50
+-
+-const Cursor = Schema.Struct({
+-  id: SessionMessage.ID,
+-  order: Schema.Union([Schema.Literal("asc"), Schema.Literal("desc")]),
+-  direction: Schema.Union([Schema.Literal("previous"), Schema.Literal("next")]),
+-})
+-
+-const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(Cursor))
+-
+-const cursor = {
+-  encode(message: { readonly id: SessionMessage.ID }, order: "asc" | "desc", direction: "previous" | "next") {
+-    return Buffer.from(JSON.stringify({ id: message.id, order, direction })).toString("base64url")
+-  },
+-  decode(input: string) {
+-    return decodeCursor(Buffer.from(input, "base64url").toString("utf8"))
+-  },
+-}
+-
+ export const MessageHandler = HttpApiBuilder.group(Api, "server.message", (handlers) =>
+   Effect.gen(function* () {
+@@ -36,29 +17,7 @@
+       "session.messages",
+       Effect.fn(function* (ctx) {
+-        if (ctx.query.cursor && ctx.query.order !== undefined)
+-          return yield* new InvalidCursorError({ message: "Cursor cannot be combined with order" })
+-        const decoded = ctx.query.cursor
+-          ? (Option.getOrUndefined(cursor.decode(ctx.query.cursor)) ??
+-            (yield* new InvalidCursorError({ message: "Invalid cursor" })))
+-          : undefined
+-        const order = decoded?.order ?? ctx.query.order ?? "desc"
+-        const input = {
+-          sessionID: ctx.params.sessionID,
+-          limit: ctx.query.limit ?? DefaultMessagesLimit,
+-          order,
+-          type: ctx.query.type,
+-          cursor: decoded ? { id: decoded.id, direction: decoded.direction } : undefined,
+-        }
+-        const page = <Message extends { readonly id: SessionMessage.ID }>(messages: ReadonlyArray<Message>) => {
+-          const first = messages[0]
+-          const last = messages.at(-1)
+-          return {
+-            data: messages,
+-            cursor: {
+-              previous: first ? cursor.encode(first, order, "previous") : undefined,
+-              next: last ? cursor.encode(last, order, "next") : undefined,
+-            },
+-          }
+-        }
++        const input = yield* SessionMessagePage.input({ ...ctx.query, sessionID: ctx.params.sessionID }).pipe(
++          Effect.mapError((error) => new InvalidCursorError({ message: error.message })),
++        )
+         if (wantsMediaRefs(ctx.request)) {
+           const messages = yield* session
+@@ -68,5 +27,7 @@
+               Effect.catchTag("Session.MessageDecodeError", failedMessageDecode),
+             )
+-          return yield* HttpServerResponse.schemaJson(SessionMediaMessagesResponse)(page(messages)).pipe(Effect.orDie)
++          return yield* HttpServerResponse.schemaJson(SessionMediaMessagesResponse)(
++            SessionMessagePage.output(messages, input.order),
++          ).pipe(Effect.orDie)
+         }
+         const messages = yield* session
+@@ -76,5 +37,5 @@
+             Effect.catchTag("Session.MessageDecodeError", failedMessageDecode),
+           )
+-        return page(messages)
++        return SessionMessagePage.output(messages, input.order)
+       }),
+     )
+diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/src/component/prompt/autocomplete.tsx
+--- a/packages/tui/src/component/prompt/autocomplete.tsx
++++ b/packages/tui/src/component/prompt/autocomplete.tsx
+@@ -499,8 +499,8 @@
+       }))
+     })
+-    const commandNames = new Set<string>()
++    const localCommands = new Set(results.map((result) => result.display))
+
+     for (const serverCommand of data.location.command.list(location.current) ?? []) {
+-      commandNames.add(serverCommand.name)
++      if (localCommands.has(`/${serverCommand.name}`)) continue
+       results.push({
+         display: "/" + serverCommand.name,

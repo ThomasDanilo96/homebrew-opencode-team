@@ -68,7 +68,7 @@ const freeAuxModel = 'team-free/mimo-v2.6-flash-free';
 const configFile = (profile) => path.join(roots.config, profile, 'opencode.jsonc');
 const instructionFile = (profile) => path.join(roots.config, profile, 'v2/AGENTS.md');
 const sharedRulesFile = path.resolve(process.env.OPENCODE_TEAM_RULES_FILE || path.join(home, '.config/opencode/AGENTS.md'));
-const reportFiles = ['package.json', 'tui.js', 'report.mjs'];
+const reportFiles = ['package.json', 'tui.js', 'report.mjs', 'server.js'];
 const reportFile = (profile, file) => path.join(roots.config, profile,
   'v2/plugins/opencode-team.session-report', file);
 const managed = profiles.flatMap((p) => [configFile(p), instructionFile(p),
@@ -366,7 +366,7 @@ function packagedBinary() {
   persistedAssetRoot();
   const version = '2.3.2';
   const upstream = 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1';
-  const patch = '02ae17f31062cf066df41d7621eeb3da9bc62b68c2f75ccaa9edc27ac2b813cb';
+  const patch = 'a7ef9a6dd6c6c2db4991633becc524bbeb51e8bd9fff6ab4236a69349257d021';
   const runtime = path.join(packageRoot, 'runtime');
   const manifestFile = path.join(runtime, 'manifest.json');
   const binary = path.join(runtime, 'opencode');

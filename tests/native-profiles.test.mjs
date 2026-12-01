@@ -142,7 +142,7 @@ function packagedFixture(t) {
   // Cover hashing more than one chunk, including a partial final read.
   const bytes = fs.readFileSync(path.join(f.dir, 'opencode'), 'utf8') + `// ${' '.repeat(1024 * 1024)}\n`;
   const manifest = { version: '2.3.2', upstream: 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1',
-    patch_sha256: '02ae17f31062cf066df41d7621eeb3da9bc62b68c2f75ccaa9edc27ac2b813cb',
+    patch_sha256: 'a7ef9a6dd6c6c2db4991633becc524bbeb51e8bd9fff6ab4236a69349257d021',
     platform: process.platform, arch: process.arch, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   fs.mkdirSync(path.dirname(path.dirname(opt)), { recursive: true });
   fs.symlinkSync(path.dirname(packageRoot), path.dirname(opt));
@@ -751,7 +751,7 @@ test('BEST keeps an OpenAI coordinator and Go workers; FREE assigns verified fre
     assert.deepEqual(Object.keys(c.mcp.servers), profile === 'best' ? ['serena', 'playwright'] : ['serena']);
     assert.ok(c.mcp.servers.serena.command.includes('--project-from-cwd'));
     const report = path.join(f.team, 'config', profile, 'v2/plugins/opencode-team.session-report');
-    for (const file of ['package.json', 'tui.js', 'report.mjs']) {
+    for (const file of ['package.json', 'tui.js', 'report.mjs', 'server.js']) {
       assert.deepEqual(fs.readFileSync(path.join(report, file)), fs.readFileSync(path.join(root, 'shared/session-report', file)));
     }
     if (profile === 'best') {

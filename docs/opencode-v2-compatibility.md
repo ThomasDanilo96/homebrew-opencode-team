@@ -57,9 +57,10 @@ explicitly adopted; updating the launcher alone does not switch them.
 
 ### AI Handoff on mobile and Desktop
 
-The seven AI Handoff slash names are registered by the package's `./tui` entry.
-They are absent from BEST's native `/api/command` catalog. Pairing authenticates
-the app to BEST but does not transfer TUI code or clipboard access.
+Pairing authenticates the app to BEST but does not transfer TUI code or
+clipboard access. Team's server-side Handoff registers the same seven slash
+names when native transcript reading and import are available to the plugin.
+Stock 2.3.2 still uses the TUI-only part.
 
 On 2.3.2, a [server command][handoff-command-api] can advertise a name and run
 without calling a model, but `session.command` returns `204 No Content`: it has
@@ -86,9 +87,12 @@ artifact read, preview, or download must not advance the checkpoint.
 
 Do not use a synthetic message as an output channel: `resume: false` stops
 the immediate wake but still puts the report in the session inbox, where a
-later turn can consume it. A native client integration needs to display the
-report outside the transcript and acknowledge a successful clipboard write
-before the server advances that report's checkpoint.
+later turn can consume it. Team instead imports a separate report session
+that rejects ordinary prompts, with a single projected background-shell
+output record. No command runs and the native model adapter omits those records. The physical iPhone
+export of a fixture of that type preserved both Markdown and JSON. The user
+confirms a copy explicitly, so the server does not infer a clipboard receipt
+from an authenticated preview or export.
 
 [handoff-command-api]: https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/server/src/handlers/session.ts#L326-L358
 [handoff-mobile]: https://opencode.ai/mobile
