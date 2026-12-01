@@ -55,6 +55,30 @@ explicitly adopted; updating the launcher alone does not switch them.
   mobile composer. Pairing does not add its pre-submit dialog or draft safety
   to the iPhone app. A server-side prompt veto is not equivalent to that UI.
 
+### AI Handoff on mobile and Desktop
+
+The seven AI Handoff slash names are registered by the package's `./tui` entry.
+They are absent from BEST's native `/api/command` catalog. Pairing authenticates
+the app to BEST but does not transfer TUI code or clipboard access.
+
+On 2.3.2, a [server command][handoff-command-api] can advertise a name and run
+without calling a model, but `session.command` returns `204 No Content`: it has
+no report result or clipboard acknowledgment. Plugin RPC can return the report
+to a client that implements that flow; the [official iPhone app][handoff-mobile]
+does not document a plugin UI or clipboard callback for it. The
+[experimental Desktop GUI API][handoff-desktop] loads plugins from Desktop's
+own service, not from a connected remote Team service.
+
+Do not use a synthetic message as an output channel: `resume: false` stops
+the immediate wake but still puts the report in the session inbox, where a
+later turn can consume it. A native client integration needs to display the
+report outside the transcript and acknowledge a successful clipboard write
+before the server advances that report's checkpoint.
+
+[handoff-command-api]: https://github.com/anomalyco/opencode/blob/c0ad18b402eb2827fc1ee71c171b1177b3fc02d1/packages/server/src/handlers/session.ts#L326-L358
+[handoff-mobile]: https://opencode.ai/mobile
+[handoff-desktop]: https://opencode.ai/v2/docs/build/plugins/gui#where-gui-entries-load
+
 ## Model selection and policies
 
 - Root `model` currently drops `#variant`; agent/command references retain it.

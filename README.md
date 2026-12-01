@@ -293,6 +293,9 @@ explicit profile-local connections, not ambient credentials.
 
 ### OpenCode Team AI Handoff
 
+AI Handoff is currently TUI-only. Pairing BEST over OpenTunnel does not install
+its TUI commands on iPhone or remote Desktop. See the [V2 compatibility notes](docs/opencode-v2-compatibility.md#ai-handoff-on-mobile-and-desktop).
+
 In a BEST or FREE session, open `Ctrl+P` and search **AI Handoff**, or use:
 
 | Scope | Markdown | JSON (schema version 1) |
