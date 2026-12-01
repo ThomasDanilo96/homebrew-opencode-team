@@ -120,6 +120,22 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_receipt_staging_cleanup_keeps_published_and_unknown_files(self):
+        self.state.mkdir(parents=True, exist_ok=True)
+        pending = self.state / ".maintenance-receipt-ok1234ab"
+        unknown = self.state / ".maintenance-receipt-not-ours"
+        committed = self.state / "last-scheduled.json"
+        for item in (pending, unknown, committed):
+            item.touch(mode=0o600)
+            item.write_bytes(b"fixture")
+        with maintenance.locked(self.state):
+            self.assertEqual(maintenance.retire_receipt_staging(self.state, True), (1, 0))
+            self.assertTrue(pending.exists())
+            self.assertEqual(maintenance.retire_receipt_staging(self.state, False), (1, 7))
+        self.assertFalse(pending.exists())
+        self.assertTrue(unknown.exists())
+        self.assertTrue(committed.exists())
+
     def test_cache_maintenance_uses_only_team_scope_and_preserves_totals(self):
         output = "DRY-RUN Serena logs candidate_bytes=4096 reclaimed_bytes=0\n"
         with mock.patch.object(maintenance, "run_command", return_value=output) as command:
