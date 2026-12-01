@@ -52,8 +52,11 @@ MCP connectivity.
 
 ### Automatic macOS maintenance
 
-On macOS, normal `setup` registers one native LaunchAgent at **04:15 daily**.
-Setup never runs maintenance immediately. Session retention is **report-only**:
+On macOS, Homebrew post-install and normal `setup` reconcile one native
+LaunchAgent at **04:15 daily** without starting a run. The job follows the
+stable Homebrew `opt` path. `launchd` coalesces sleep-missed intervals on wake;
+an interval missed while shut down or logged out is not replayed.
+Session retention is **report-only**:
 old age alone is not sufficient; pending work, execution claims, family/fork
 dependencies and uncertain state protect sessions. Counts are informational, not
 authorization to delete. No session DELETE request, table deletion or associated
@@ -83,11 +86,10 @@ updates disabled. No package/plugin installation or automatic upgrade is perform
 results can be stale until the operator refreshes Homebrew metadata. Time Machine
 snapshots are not thinned or deleted.
 
-The packaged script retains the original limited cache policy: inactive Chrome cache, local Docker
-Desktop build cache older than seven days, and unopened Serena `.log` files older
-than 30 days. Uncertain process/path checks skip deletion. Session data,
-credentials, configuration, persistent browser profiles, Docker images/containers/
-volumes and Spotlight settings are not targets.
+The maintenance launcher prunes only unopened Serena `.log` files older than
+30 days inside the BEST and FREE state roots. Uncertain process/path checks
+skip deletion. Docker, Chrome, global Serena state, tool output, project
+snapshots, runtime kegs and unclassified temporary files are not targets.
 
 ```sh
 opencode-team cleanup status
@@ -107,6 +109,8 @@ tasks continue after errors; the overall exit status still reports failure. Dry-
 does not back up, reclaim, prune, check updates or delete cache data; it may create
 the private state directory and lock file. Scheduled aggregate reports go to
 `~/.local/state/opencode-team/maintenance/logs/maintenance.launchd.log`.
+`cleanup status` distinguishes completed scheduled and manual runs using
+separate durable receipts. Dry-run never advances either receipt.
 WAL-mode databases defer read-only dry-run analysis/reclaim: even an ordinary
 read-only SQLite connection can modify SHM reader marks. Apply reads the live
 catalog consistently without claiming that candidates are safe to delete.

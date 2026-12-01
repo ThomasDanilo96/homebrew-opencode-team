@@ -693,11 +693,12 @@ function locked(action) {
   finally { fs.closeSync(fd); fs.unlinkSync(lock); }
 }
 function cleanup(action, automatic = false) {
+  if (action === 'reconcile') return cleanup('enable', true);
   if (!['enable', 'disable', 'uninstall', 'status', 'run', 'dry-run'].includes(action)) fail('Expected cleanup enable, disable, uninstall, status, run or dry-run');
   if (process.platform !== 'darwin') { console.log('Cleanup skipped: macOS only.'); return; }
   if (action === 'run' || action === 'dry-run') {
     const result = spawnSync('/usr/bin/python3', [path.join(packageRoot, 'shared/maintenance.py'),
-      ...(action === 'dry-run' ? ['--dry-run'] : [])], { stdio: 'inherit', timeout: 600000 });
+       ...(action === 'dry-run' ? ['--dry-run'] : [])], { stdio: 'inherit', timeout: 900000 });
     if (result.error) fail(`Maintenance failed: ${result.error.code}`);
     process.exitCode = result.status ?? 1;
     return;
@@ -726,11 +727,30 @@ function cleanup(action, automatic = false) {
   }
   const target = `gui/${uid}/${label}`;
   const result = spawnSync('/bin/launchctl', ['print', target], { encoding: 'utf8', timeout: 15000 });
+  if (automatic && /Could not find domain/.test(result.stderr ?? '')) {
+    console.log('Cleanup scheduling deferred: no login GUI domain.');
+    return;
+  }
   if (result.error || (result.status !== 0 && !(result.status === 113 && /Could not find service/.test(result.stderr)))) fail(`launchctl print failed: ${result.error?.message || result.stderr || result.status}`);
   const loaded = result.status === 0;
   if (loaded && (!state?.plist || !fs.existsSync(plist) || !result.stdout.split('\n').some((line) => line.trim() === `path = ${plist}`))) fail('Refusing cleanup label already loaded without exact owned agent');
   if (action === 'status') {
     console.log(`Cleanup ${state.enabled ? 'enabled' : 'disabled'} (preference); agent ${loaded ? 'loaded' : 'not loaded'}.`);
+    if (loaded) {
+      const last = /^\s*last exit code = (-?\d+)\s*$/m.exec(result.stdout)?.[1];
+      console.log(`Schedule: 04:15 local time; launchd last exit: ${last ?? 'not recorded'}.`);
+    }
+    for (const origin of ['scheduled', 'manual']) {
+      const receipt = path.join(roots.state, 'maintenance', `last-${origin}.json`);
+      safe(receipt);
+      if (!fs.existsSync(receipt)) {
+        console.log(`Last ${origin}: no completed run recorded.`);
+        continue;
+      }
+      const run = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+      const tasks = Object.entries(run.tasks).map(([name, task]) => `${name}=${task.status}`).join(', ');
+      console.log(`Last ${origin}: ${run.finished_at} — ${run.status} (exit ${run.exit_code}); ${tasks}.`);
+    }
     return;
   }
   if (action === 'disable' || action === 'uninstall') {
@@ -751,12 +771,15 @@ function cleanup(action, automatic = false) {
   safe(log);
   if (fs.existsSync(log) && fs.statSync(log).uid !== uid) fail(`Refusing maintenance log not owned by this user: ${log}`);
   mkdir(path.dirname(log));
-  // argv retains the launcher's stable Homebrew opt path; import.meta resolves the versioned Cellar path.
+  // The packaged marker identifies the stable opt path. Source launchers can
+  // also be invoked through a stable symlink, which argv retains.
+  const script = packaged ? path.join(persistedAssetRoot(), 'shared/maintenance.py')
+    : path.resolve(path.dirname(process.argv[1]), 'maintenance.py');
   const bytes = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>${label}</string>
-<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${xml(path.resolve(path.dirname(process.argv[1]), 'maintenance.py'))}</string></array>
+<key>ProgramArguments</key><array><string>/usr/bin/python3</string><string>${xml(script)}</string><string>--scheduled</string></array>
 <key>EnvironmentVariables</key><dict><key>HOME</key><string>${xml(home)}</string><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>${teamHome ? `<key>OPENCODE_TEAM_HOME</key><string>${xml(path.resolve(teamHome))}</string>` : ''}</dict>
 <key>StandardOutPath</key><string>${xml(log)}</string>
 <key>StandardErrorPath</key><string>${xml(log)}</string>
@@ -765,6 +788,7 @@ function cleanup(action, automatic = false) {
 </dict></plist>
 `;
   const changed = state?.plist !== bytes;
+  if (loaded && changed && /^\s*pid = \d+\s*$/m.test(result.stdout)) fail('Maintenance in progress; retry after it finishes');
   if (loaded && changed) command('/bin/launchctl', ['bootout', target], { timeout: 15000 });
   if (changed || !fs.existsSync(plist)) {
     // The exact previous plist is the ownership receipt, not just a filename.

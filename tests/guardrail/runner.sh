@@ -254,6 +254,7 @@ run_suite /usr/bin/python3 -B tests/test_maintenance_evidence.py -v 2>&1 || :
 echo ""
 if [ "$target" = maintenance ]; then
   run_suite /usr/bin/python3 -B tests/test_benchmark_maintenance.py -v 2>&1 || :
+  run_suite node --test tests/disk-cleanup.test.mjs || :
   exit "$RC"
 fi
 

@@ -120,6 +120,14 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_cache_maintenance_uses_only_team_scope_and_preserves_totals(self):
+        output = "DRY-RUN Serena logs candidate_bytes=4096 reclaimed_bytes=0\n"
+        with mock.patch.object(maintenance, "run_command", return_value=output) as command:
+            result = maintenance.cache_cleanup(True)
+        self.assertIn("--team-only", command.call_args.args[0])
+        self.assertEqual(result["candidate_bytes"], 4096)
+        self.assertEqual(result["reclaimed_bytes"], 0)
+
     def test_rc2_manifest_is_reused_without_republication(self):
         db = self.fixture(wal=True)
         self.addCleanup(db.close)
@@ -1241,7 +1249,7 @@ except BlockingIOError:
         self.assertEqual(snapshot_report["reason"], "backup-deadline")
         db.close()
 
-    def test_main_timeout_default_120_when_not_specified(self):
+    def test_main_timeout_default_240_when_not_specified(self):
         captured = []
 
         def fail_snapshot(path, state, profile, budget=30):
@@ -1254,10 +1262,10 @@ except BlockingIOError:
                 mock.patch.object(maintenance, "run_command", side_effect=run_command_json), \
                 contextlib.redirect_stdout(output):
             self.assertEqual(maintenance.main([]), 1)
-        self.assertEqual(captured, [120, 120])
+            self.assertEqual(captured, [240, 240])
         snapshot_report = json.loads(next(line for line in output.getvalue().splitlines()
                                           if "best.snapshot" in line))
-        self.assertEqual(snapshot_report["budget_ms"], 120000.0)
+        self.assertEqual(snapshot_report["budget_ms"], 240000.0)
 
     # --- timeout fixtures: checksum/integrity/retention ---
 
@@ -1407,6 +1415,10 @@ except BlockingIOError:
             self.assertEqual(report["script_sha256"], expected)
             self.assertRegex(report["started_at"], r"T.*\+00:00$")
             self.assertLessEqual(report["started_at"], report["finished_at"])
+        manual = json.loads((self.state / "last-manual.json").read_text())
+        self.assertEqual(manual["run_id"], reports[0]["run_id"])
+        self.assertEqual(manual["exit_code"], 1)
+        self.assertFalse((self.state / "last-scheduled.json").exists())
 
     def test_snapshot_reports_timing_ms_without_sensitive_data(self):
         db = self.fixture()

@@ -20,6 +20,7 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ PROFILES = ("best", "free")
 SNAPSHOTS = "snapshots-v1"
 SNAPSHOT_NAME = r"[0-9]{20}-[a-f0-9]{32}"
 AGE_MS = 90 * 86400 * 1000
+SNAPSHOT_BUDGET = 240
 
 
 def reason_label(error):
@@ -440,7 +442,7 @@ def snapshot(path, state, profile, budget=30):
         t0 = time.monotonic()
         digest = checksum(database, deadline)
         timing["checksum_ms"] = round((time.monotonic() - t0) * 1000, 3)
-        report = {"status": "unchanged", "ignored_artifacts": ignored}
+        report = {"status": "unchanged", "ignored_artifacts": ignored, "retired_bytes": 0}
         survivors = sorted(existing, key=lambda item: item[0].name)[-3:]
         if not any(manifest["logical_sha256"] == logical for _, manifest in survivors):
             phase = "publish"
@@ -475,8 +477,10 @@ def snapshot(path, state, profile, budget=30):
                 raise TimeoutError("snapshot-retention-deadline")
             safe_path(entry, directory=True, private=True)
             retired = entry.with_name(".retired-" + entry.name)
+            size = file_bytes(entry / "database.db")
             entry.rename(retired)
             remove_retired_snapshot(retired)
+            report["retired_bytes"] += size
         timing["retention_ms"] = round((time.monotonic() - t0) * 1000, 3)
         report["timing_ms"] = timing
         return report
@@ -607,11 +611,29 @@ def run_command(args, timeout):
 
 def cache_cleanup(dry_run):
     args = ["/bin/zsh", str(Path(__file__).absolute().with_name("disk-cleanup.sh")),
-            "--safe-caches-only"]
+            "--team-only"]
     if dry_run:
         args.append("--dry-run")
-    run_command(args, timeout=300)
-    return {"status": "dry-run" if dry_run else "ok"}
+    output = run_command(args, timeout=300)
+    return {"status": "dry-run" if dry_run else "ok",
+            "candidate_bytes": sum(map(int, re.findall(r"\bcandidate_bytes=(\d+)", output))),
+            "reclaimed_bytes": sum(map(int, re.findall(r"\breclaimed_bytes=(\d+)", output))),
+            "skipped": sum(line.startswith("SKIP ") for line in output.splitlines())}
+
+
+def save_receipt(state, origin, receipt):
+    destination = safe_path(state / f"last-{origin}.json", private=True)
+    fd, temporary = tempfile.mkstemp(prefix=".maintenance-receipt-", dir=state)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            json.dump(receipt, stream, sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+        sync_directory(state)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def update_check(dry_run):
@@ -632,16 +654,21 @@ def update_check(dry_run):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--timeout", type=float, default=120,
+    parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--timeout", type=float, default=SNAPSHOT_BUDGET,
                         help="backup budget in seconds (default %(default)s)")
     args = parser.parse_args(argv)
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
     failed = False
+    origin = "scheduled" if args.scheduled else "manual"
+    started_at_run = datetime.now(timezone.utc).isoformat()
+    tasks = {}
     script = Path(__file__).resolve()
     identity = {"run_id": uuid.uuid4().hex,
                 "version": (script.parent.parent / "VERSION").read_text().strip(),
-                "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest()}
+                 "script_sha256": hashlib.sha256(script.read_bytes()).hexdigest(),
+                 "origin": origin}
 
     def task(name, function, *values, snapshot=False):
         nonlocal failed
@@ -651,7 +678,9 @@ def main(argv=None):
             report = function(*values)
         except Exception as error:
             failed = True
-            report = {"status": "error", "type": type(error).__name__}
+            report = {"status": "error", "type": type(error).__name__, "reason": reason_label(error)}
+            if isinstance(error, subprocess.CalledProcessError):
+                report["exit_code"] = error.returncode
             if snapshot:
                 report["error_type"] = type(error).__name__
                 report["phase"] = getattr(error, "phase", "unknown")
@@ -663,6 +692,7 @@ def main(argv=None):
                 if hasattr(error, "cleanup_error_type"):
                     report["cleanup_error_type"] = error.cleanup_error_type
                     report["cleanup_reason"] = error.cleanup_reason
+        tasks[name] = report
         print(json.dumps({"task": name, **report, **identity, "started_at": started_at,
                           "finished_at": datetime.now(timezone.utc).isoformat()}, sort_keys=True),
               flush=True)
@@ -677,13 +707,20 @@ def main(argv=None):
                 database = data / profile / "data/opencode/opencode.db"
                 task(profile + ".sessions", session_report, database, args.dry_run)
                 if args.dry_run:
-                    task(profile + ".snapshot", lambda: {"status": "dry-run"})
+                    task(profile + ".snapshot", lambda path: {"status": "would-verify-and-snapshot",
+                                                              "source_bytes": file_bytes(path),
+                                                              "budget_seconds": args.timeout}, database)
                 else:
                     task(profile + ".snapshot", snapshot, database, state, profile, args.timeout,
                          snapshot=True)
                 task(profile + ".reclaim", reclaim, database, args.dry_run)
             task("caches", cache_cleanup, args.dry_run)
             task("updates", update_check, args.dry_run)
+            if not args.dry_run:
+                receipt = {**identity, "started_at": started_at_run,
+                           "finished_at": datetime.now(timezone.utc).isoformat(),
+                           "status": "error" if failed else "ok", "exit_code": int(failed), "tasks": tasks}
+                save_receipt(state, origin, receipt)
     except BlockingIOError:
         print(json.dumps({"task": "maintenance", "status": "locked"}))
     except Exception as error:

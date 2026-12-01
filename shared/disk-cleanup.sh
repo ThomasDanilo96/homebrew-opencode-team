@@ -4,10 +4,12 @@
 set -euo pipefail
 
 DRY_RUN=0
+TEAM_ONLY=0
 for argument in "$@"; do
   case "$argument" in
     --dry-run) DRY_RUN=1 ;;
     --safe-caches-only) ;;
+    --team-only) TEAM_ONLY=1 ;;
     *) print -u2 "Unknown option: $argument"; exit 2 ;;
   esac
 done
@@ -199,8 +201,9 @@ PY
 }
 
 serena_logs() {
-  /usr/bin/python3 - "$DRY_RUN" <<'PY'
+  /usr/bin/python3 - "$DRY_RUN" "$@" <<'PY'
 import re
+import os
 import subprocess
 import sys
 import time
@@ -209,7 +212,8 @@ from pathlib import Path
 
 dry_run = sys.argv[1] == '1'
 home = Path.home()
-logs = home / '.serena/logs'
+team_only = len(sys.argv) > 2
+logs = Path(sys.argv[2]) if team_only else home / '.serena/logs'
 retention_days = 30
 now = time.time()
 DATE_DIR = re.compile(r'^\d{4}-\d{2}-\d{2}$')
@@ -222,9 +226,15 @@ def safe_path(path):
 
 
 def open_files():
-    result = subprocess.run(['lsof', '-nP', '-Fn'], text=True, capture_output=True,
-                            timeout=60, check=True)
-    if result.stderr or not result.stdout.strip():
+    args = ['lsof', '-nP', '-Fn']
+    if team_only:
+        args += ['-w', '+D', str(logs)]
+    result = subprocess.run(args, text=True, capture_output=True, timeout=60)
+    if team_only and result.returncode in (0, 1) and not result.stderr:
+        rows = result.stdout.splitlines()
+        if all(line.startswith(('p', 'f', 'n')) for line in rows):
+            return {line[1:] for line in rows if line.startswith('n')}
+    if result.returncode or result.stderr or not result.stdout.strip():
         raise ValueError('uncertain open-file check')
     return {line[1:] for line in result.stdout.splitlines() if line.startswith('n')}
 
@@ -261,6 +271,8 @@ for directory in sorted(logs.iterdir()):
             continue
         try:
             stat = entry.stat()
+            if team_only and (stat.st_uid != os.getuid() or stat.st_nlink != 1):
+                continue
             if stat.st_mtime >= cutoff or str(entry) in held:
                 continue
             if dry_run:
@@ -298,7 +310,14 @@ PY
 }
 
 failed=0
-browser_caches || failed=1
-docker_cache || failed=1
-serena_logs || failed=1
+if (( TEAM_ONLY )); then
+  state="${OPENCODE_TEAM_HOME:+$OPENCODE_TEAM_HOME/state}"
+  state="${state:-$HOME/.local/state/opencode-team}"
+  serena_logs "$state/best/serena/logs" || failed=1
+  serena_logs "$state/free/serena/logs" || failed=1
+else
+  browser_caches || failed=1
+  docker_cache || failed=1
+  serena_logs || failed=1
+fi
 exit "$failed"
