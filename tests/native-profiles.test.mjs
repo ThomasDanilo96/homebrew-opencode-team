@@ -318,6 +318,45 @@ syncBuiltinESMExports();`);
   return () => fs.existsSync(f.env.MOCK_LAUNCHCTL_LOG)
     ? fs.readFileSync(f.env.MOCK_LAUNCHCTL_LOG, 'utf8').trim().split('\n').map(JSON.parse) : [];
 }
+test('Linux cleanup installs one owned user timer and never starts or stops the service', t => {
+  const f = fixture(t);
+  delete f.env.OPENCODE_TEAM_HOME;
+  const hook = path.join(f.dir, 'systemctl-mock.mjs');
+  const trace = path.join(f.dir, 'systemctl.log');
+  const unitDir = path.join(f.home, '.config/systemd/user');
+  const timer = 'opencode-team-maintenance.timer';
+  fs.writeFileSync(hook, `import fs from 'node:fs';
+import os from 'node:os';
+import cp from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
+Object.defineProperty(process,'platform',{value:'linux'});
+os.userInfo = () => ({homedir:process.env.HOME});
+const original = cp.spawnSync;
+cp.spawnSync = (bin, args, opts) => {
+  if(bin !== '/usr/bin/systemctl') return original(bin,args,opts);
+  fs.appendFileSync(${JSON.stringify(trace)},JSON.stringify(args)+'\\n');
+  let stdout = '';
+  if(args[1] === 'show' && args.includes('--value')) stdout = '255\\n';
+  else if(args[1] === 'show') {
+    const file = ${JSON.stringify(unitDir)}+'/'+args.at(-1);
+    stdout = fs.existsSync(file) ? 'LoadState=loaded\\nFragmentPath='+file+'\\nDropInPaths=\\n' : 'LoadState=not-found\\n';
+  }
+  return {status:0,stdout,stderr:''};
+};
+syncBuiltinESMExports();`);
+  f.env.NODE_OPTIONS = `--import=${hook}`;
+  ok(f.run('cleanup', 'enable'));
+  ok(f.run('cleanup', 'enable'));
+  assert.match(fs.readFileSync(path.join(unitDir, timer), 'utf8'), /OnCalendar=\*-\*-\* 04:15:00/);
+  assert.match(fs.readFileSync(path.join(unitDir, 'opencode-team-maintenance.service'), 'utf8'), /--scheduled/);
+  ok(f.run('cleanup', 'disable'));
+  const calls = fs.readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(calls.filter(args => args[1] === 'daemon-reload').length, 2);
+  for (const args of calls.filter(args => ['enable', 'disable'].includes(args[1]))) assert.equal(args.at(-1), timer);
+  assert.ok(calls.every(args => !['start', 'stop', 'restart'].includes(args[1])));
+  assert.equal(fs.existsSync(path.join(unitDir, timer)), false);
+});
+
 function legacyLabel(task) {
   return `it.danilodantoni.opencode-team.${task}`;
 }
