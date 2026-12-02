@@ -128,7 +128,7 @@ def locked(state):
                 or info.st_nlink != 1 or info.st_mode & 0o077):
             raise ValueError("unsafe-lock")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
+        yield fd
     finally:
         # Never truncate or unlink: waiters must observe the same inode.
         os.close(fd)
@@ -752,6 +752,115 @@ def run_command(args, timeout):
 
 
 RECEIPT_TEMP_PREFIX = ".maintenance-receipt-"
+BUILD_SCRATCH = "build-scratch"
+TEMP_RETENTION_DAYS = 7
+
+
+def maintenance_locations():
+    home = Path(os.environ["HOME"])
+    team = os.environ.get("OPENCODE_TEAM_HOME")
+    data = Path(team) / "data" if team else home / ".local/share/opencode-team"
+    state = Path(team) / "state" if team else home / ".local/state/opencode-team"
+    return data, state / "maintenance"
+
+
+def build_has_references(path):
+    lsof = shutil.which("lsof")
+    if not lsof:
+        return True
+    try:
+        result = subprocess.run([lsof, "-nP", "-w", "-Fpn", "+D", str(path)],
+                                capture_output=True, timeout=6)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return result.returncode != 1 or bool(result.stdout or result.stderr)
+
+
+def build_allocated_bytes(path, deadline=None):
+    """Reject foreign/mounted directories; count only unshared regular files."""
+    device = path.stat().st_dev
+    allocated = 0
+    pending = [path]
+    while pending:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("scratch-scan-deadline")
+        entry = pending.pop()
+        info = entry.lstat()
+        if info.st_dev != device or info.st_uid != os.getuid():
+            raise ValueError("foreign-build-scratch")
+        if stat.S_ISDIR(info.st_mode):
+            pending.extend(entry.iterdir())
+        elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            allocated += info.st_blocks * 512
+    return allocated
+
+
+def run_in_build_scratch(command):
+    _, state = maintenance_locations()
+    root = private_directory(state / BUILD_SCRATCH)
+    ready = root / uuid.uuid4().hex
+    scratch = ready.with_name(".init-" + ready.name)
+    scratch.mkdir(mode=0o700)
+    try:
+        with locked(scratch) as fd:
+            scratch.rename(ready)
+            scratch = ready
+            # The inherited lease survives the Python launcher if abruptly killed.
+            return subprocess.run([*command, str(scratch)], pass_fds=(fd,)).returncode
+    finally:
+        try:
+            with locked(scratch):
+                build_allocated_bytes(scratch)
+                shutil.rmtree(scratch)
+        except (OSError, ValueError):
+            # A surviving child or failed cleanup is left for nightly retention.
+            print("Build scratch retained for maintenance.", file=sys.stderr)
+
+
+def retire_build_scratch(state, dry_run, now=None):
+    root = safe_path(state / BUILD_SCRATCH, directory=True, private=True)
+    now = int(time.time()) if now is None else now
+    result = {"eligible": 0, "removed": 0, "allocated_bytes_removed": 0}
+    if not root.exists():
+        return result
+    deadline = time.monotonic() + 30
+    for scratch in root.iterdir():
+        if time.monotonic() >= deadline:
+            break
+        if not re.fullmatch(r"[a-f0-9]{32}", scratch.name):
+            continue
+        try:
+            safe_path(scratch, directory=True, private=True)
+            if not safe_path(scratch / "maintenance.lock", private=True).is_file():
+                continue
+            with locked(scratch):
+                marker = safe_path(scratch / "idle-since", private=True)
+                if build_has_references(scratch):
+                    if not dry_run and marker.exists():
+                        marker.unlink()
+                    continue
+                if not marker.exists():
+                    if not dry_run:
+                        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        with os.fdopen(fd, "w") as stream:
+                            stream.write(str(now))
+                    continue
+                if marker.stat().st_size > 20 or not 0 < int(marker.read_text()) <= now - TEMP_RETENTION_DAYS * 86400:
+                    continue
+                allocated = build_allocated_bytes(scratch, deadline)
+                if not dry_run and build_has_references(scratch):
+                    marker.unlink()
+                    continue
+                result["eligible"] += 1
+                if not dry_run:
+                    shutil.rmtree(scratch)
+                    result["removed"] += 1
+                    result["allocated_bytes_removed"] += allocated
+        except TimeoutError:
+            break
+        except (BlockingIOError, ValueError, FileNotFoundError):
+            continue
+    return result
 
 
 def uv_cache_path(data):
@@ -848,20 +957,18 @@ def cache_cleanup(dry_run, state=None, data=None):
     pending, receipt_bytes = retire_receipt_staging(state, dry_run) if state else (0, 0)
     summary = {"status": "dry-run" if dry_run else "ok", "receipt_staging_files": pending,
                "receipt_staging_reclaimed_bytes": receipt_bytes}
+    if state:
+        summary["build_scratch"] = retire_build_scratch(state, dry_run)
     if data:
         summary["uv_prune"] = prune_uv_cache(data, dry_run)
-    zsh = shutil.which("zsh") if sys.platform.startswith("linux") else "/bin/zsh"
-    if not zsh:
-        return {**summary, "candidate_bytes": 0,
-                "reclaimed_bytes": 0, "skipped": 1, "reason": "zsh-unavailable"}
-    args = [zsh, str(Path(__file__).absolute().with_name("disk-cleanup.sh")),
-            "--team-only"]
+    args = ["/bin/bash", str(Path(__file__).absolute().with_name("disk-cleanup.sh")), "--team-only"]
     if dry_run:
         args.append("--dry-run")
     output = run_command(args, timeout=300)
     return {**summary,
             "candidate_bytes": sum(map(int, re.findall(r"\bcandidate_bytes=(\d+)", output))),
             "reclaimed_bytes": sum(map(int, re.findall(r"\breclaimed_bytes=(\d+)", output))),
+            "log_allocated_bytes_removed": sum(map(int, re.findall(r"\ballocated_bytes_removed=(\d+)", output))),
             "skipped": sum(line.startswith("SKIP ") for line in output.splitlines())}
 
 
@@ -948,10 +1055,7 @@ def main(argv=None):
               flush=True)
 
     try:
-        home = Path(os.environ["HOME"])
-        team = os.environ.get("OPENCODE_TEAM_HOME")
-        data = Path(team) / "data" if team else home / ".local/share/opencode-team"
-        state = (Path(team) / "state" if team else home / ".local/state/opencode-team") / "maintenance"
+        data, state = maintenance_locations()
         with locked(state):
             if args.repack_snapshots:
                 for profile in PROFILES:

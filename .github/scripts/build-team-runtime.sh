@@ -9,12 +9,18 @@ case "$target" in
   *) echo "Unsupported Homebrew runtime target: $target" >&2; exit 2 ;;
 esac
 [[ "$(bun --version)" == 1.4.4 ]]
+if [[ $# == 2 ]]; then
+  exec python3 -B - "$root" "${BASH_SOURCE[0]}" "$target" "$output" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/shared")
+from maintenance import run_in_build_scratch
+
+raise SystemExit(run_in_build_scratch(["/bin/bash", *sys.argv[2:]]))
+PY
+fi
+scratch="${3:?missing managed build workspace}"
 mkdir "$output"
 output="$(cd "$output" && pwd -P)"
-# Publish only the archive and lock. The exact scratch tree belongs to this
-# invocation; a failed build must not leave a second upstream checkout behind.
-scratch="$(mktemp -d "$output/.build.XXXXXX")"
-trap 'cd "$output"; rm -rf -- "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 upstream=c0ad18b402eb2827fc1ee71c171b1177b3fc02d1
@@ -33,7 +39,7 @@ bun install --frozen-lockfile --linker hoisted
 OPENCODE_VERSION="$version" OPENCODE_TARGET="$target" bun run --cwd packages/cli build \
   --skip-install --outdir="$scratch/build"
 python3 - "$scratch" "$output" "$target" "$version" "$upstream" "$patch" <<'PY'
-import gzip, hashlib, io, json, pathlib, sys, tarfile
+import gzip, hashlib, io, json, pathlib, shutil, sys, tarfile
 
 root, output, target, version, upstream, patch = sys.argv[1:]
 root = pathlib.Path(root)
@@ -58,7 +64,7 @@ with archive.open("xb") as raw, gzip.GzipFile(filename="", fileobj=raw, mode="wb
 with archive.open("rb") as handle:
     asset = {"sha256": hashlib.file_digest(handle, "sha256").hexdigest(), "bytes": archive.stat().st_size}
 (root / "runtime-lock.json").write_text(json.dumps({target: asset}, indent=2) + "\n")
-archive.rename(output / archive.name)
-(root / "runtime-lock.json").rename(output / "runtime-lock.json")
+shutil.move(archive, output / archive.name)
+shutil.move(root / "runtime-lock.json", output / "runtime-lock.json")
 print(output / archive.name)
 PY

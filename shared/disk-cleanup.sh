@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 # Safe-cache functions ported from the original disk-cleanup.sh --safe-caches-only.
 # No legacy broad cleanup, package updates, downloads, or persistent profile data.
 set -euo pipefail
@@ -10,7 +10,7 @@ for argument in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --safe-caches-only) ;;
     --team-only) TEAM_ONLY=1 ;;
-    *) print -u2 "Unknown option: $argument"; exit 2 ;;
+    *) printf 'Unknown option: %s\n' "$argument" >&2; exit 2 ;;
   esac
 done
 
@@ -214,9 +214,10 @@ dry_run = sys.argv[1] == '1'
 home = Path.home()
 team_only = len(sys.argv) > 2
 logs = Path(sys.argv[2]) if team_only else home / '.serena/logs'
-retention_days = 30
+retention_days = 7 if team_only else 30
 now = time.time()
 DATE_DIR = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+MCP_LOG = re.compile(r'mcp_(\d{8})-\d{6}_([1-9]\d{0,8})\.txt')
 
 
 def safe_path(path):
@@ -225,10 +226,10 @@ def safe_path(path):
             and not any(p.is_symlink() for p in (path, *path.parents)))
 
 
-def open_files():
+def open_files(paths=()):
     args = ['lsof', '-nP', '-Fn']
     if team_only:
-        args += ['-w', '+D', str(logs)]
+        args += ['-w', *map(str, paths)] if paths else ['-w', '+D', str(logs)]
     result = subprocess.run(args, text=True, capture_output=True, timeout=60)
     if team_only and result.returncode in (0, 1) and not result.stderr:
         rows = result.stdout.splitlines()
@@ -237,6 +238,18 @@ def open_files():
     if result.returncode or result.stderr or not result.stdout.strip():
         raise ValueError('uncertain open-file check')
     return {line[1:] for line in result.stdout.splitlines() if line.startswith('n')}
+
+
+def writer_gone(pid):
+    if pid is None:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
 
 
 if not safe_path(logs) or not logs.is_dir():
@@ -252,9 +265,10 @@ cutoff = now - retention_days * 86400
 oldest_date = datetime.now(tz=timezone.utc).date() - timedelta(days=retention_days)
 candidate = 0
 reclaimed = 0
+allocated = 0
 removed = 0
 failed = False
-emptied = []
+ready = []
 for directory in sorted(logs.iterdir()):
     if not DATE_DIR.match(directory.name) or not directory.is_dir() or directory.is_symlink():
         continue
@@ -264,36 +278,55 @@ for directory in sorted(logs.iterdir()):
         continue
     if directory_date > oldest_date:
         continue
-    directory_removed = 0
     for entry in sorted(directory.iterdir()):
-        # Only regular *.log files; never databases, auth, nested trees or links.
-        if entry.suffix != '.log' or entry.is_symlink() or not entry.is_file():
+        # Serena 1.7 emits one MCP .txt log per process; arbitrary .txt files
+        # are not logs. Keep even a closed file if the named PID still exists.
+        mcp = MCP_LOG.fullmatch(entry.name) if team_only else None
+        if mcp and mcp[1] != directory_date.strftime('%Y%m%d'):
             continue
+        if (entry.suffix != '.log' and not mcp) or entry.is_symlink() or not entry.is_file():
+            continue
+        pid = int(mcp[2]) if mcp else None
         try:
             stat = entry.stat()
             if team_only and (stat.st_uid != os.getuid() or stat.st_nlink != 1):
                 continue
-            if stat.st_mtime >= cutoff or str(entry) in held:
+            if stat.st_mtime >= cutoff or str(entry) in held or not writer_gone(pid):
                 continue
             if dry_run:
                 print(f'DRY-RUN Serena log {entry} bytes={stat.st_size}')
                 candidate += stat.st_size
-                continue
-            # Fail closed if a log was opened, replaced or touched since preflight.
-            if str(entry) in open_files() or not safe_path(entry) or entry.stat() != stat:
-                continue
-            entry.unlink()
+            else:
+                ready.append((entry, stat, pid))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f'ERR Serena log {entry}: {type(error).__name__}')
             failed = True
-            continue
-        reclaimed += stat.st_size
-        removed += 1
-        directory_removed += 1
-    if directory_removed:
-        emptied.append(directory)
 
 if not dry_run:
+    emptied = set()
+    batch_size = 64 if team_only else 1
+    for offset in range(0, len(ready), batch_size):
+        batch = ready[offset:offset + batch_size]
+        try:
+            held = open_files([entry for entry, _, _ in batch])
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f'ERR Serena log recheck: {type(error).__name__}')
+            failed = True
+            continue
+        for entry, stat, pid in batch:
+            try:
+                # Fail closed if a log was opened, replaced or touched.
+                if str(entry) in held or not writer_gone(pid) or not safe_path(entry) or entry.stat() != stat:
+                    continue
+                entry.unlink()
+            except (OSError, ValueError) as error:
+                print(f'ERR Serena log {entry}: {type(error).__name__}')
+                failed = True
+                continue
+            reclaimed += stat.st_size
+            allocated += stat.st_blocks * 512
+            removed += 1
+            emptied.add(entry.parent)
     for directory in emptied:
         try:
             directory.rmdir()
@@ -304,7 +337,7 @@ if not dry_run:
 if dry_run:
     print(f'DRY-RUN Serena logs candidate_bytes={candidate} reclaimed_bytes=0')
 else:
-    print(f'OK Serena logs removed_files={removed} reclaimed_bytes={reclaimed}')
+    print(f'OK Serena logs removed_files={removed} reclaimed_bytes={reclaimed} allocated_bytes_removed={allocated}')
 sys.exit(int(failed))
 PY
 }

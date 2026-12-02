@@ -66,7 +66,7 @@ a missed interval when the user manager returns; Team does not enable linger,
 install a system service, or use a cron fallback. View logs with
 `journalctl --user -u opencode-team-maintenance.service`. `cleanup status` reports
 an unavailable user manager; manual `cleanup run` remains available. Serena log
-cleanup skips if `zsh` or the open-file probe is unavailable.
+cleanup skips if the open-file probe is unavailable.
 
 Session retention is **report-only**:
 old age alone is not sufficient; pending work, execution claims, family/fork
@@ -142,15 +142,23 @@ updates disabled. No package/plugin installation or automatic upgrade is perform
 results can be stale until the operator refreshes Homebrew metadata. Time Machine
 snapshots are not thinned or deleted.
 
-Outside the backup directory, the maintenance launcher prunes only unopened Serena `.log` files older than
-30 days inside the BEST and FREE state roots. Uncertain process/path checks
-skip deletion. Docker, Chrome, global Serena state, tool output, project
-snapshots, runtime kegs and unclassified temporary files are not targets.
-The maintenance lock also permits retirement of private, unpublished receipt
-staging files; published receipts are preserved. The release builder removes its
-own scratch checkout, dependencies and binaries on exit and publishes only the
-runtime archive and lock. The login scheduler cannot infer ownership or retirement
-of ad-hoc development directories or package-manager caches.
+The existing 04:15 job applies a seven-day fallback to Team's disposable
+release-build workspace (checkout, `node_modules`, intermediate binaries) and
+dated Serena logs in BEST and FREE. Serena MCP `.txt` logs must also match
+its timestamp-and-PID naming scheme and their writer PID must be gone.
+The builder still cleans its
+workspace immediately when its child processes exit; the published runtime
+archive and lock are outside the workspace. An abandoned build must be observed
+idle under its inherited lease and pass open-file checks before the seven-day
+clock starts and again before removal. Uncertain checks skip deletion.
+Unpublished receipt and snapshot staging still retire immediately when proven
+safe; the seven-day fallback does not change backup retention.
+
+Ad-hoc directories, published candidates, staging installations, runtime kegs,
+profile tool output, project snapshots and shared caches are not inferred to
+be disposable. In particular Homebrew's formula cleanup cannot exclude a
+specific active or rollback revision. Provisioning cache pruning remains uv's
+native unused-entry operation, not a filesystem age sweep.
 
 ```sh
 opencode-team cleanup status
