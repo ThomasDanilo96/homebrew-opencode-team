@@ -14,6 +14,7 @@ maintenance described below; it never deletes sessions.
 The stable formula selects a checksum-verified release archive; `opencode-team
 version` prints the installed version. Tags are immutable; formula metadata
 follows on `master`.
+See the [latest stable release](https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/latest) for downloads.
 See [Hybrid validation](docs/best-hybrid-validation.md) for comparison and release evidence.
 
 ## Setup
