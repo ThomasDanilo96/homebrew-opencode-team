@@ -51,7 +51,8 @@ from stale examples. Use native maintenance roles for titles and summaries.
 - For substantial work, use the initial scope check to identify ready independent
   tasks. Dispatch useful lanes before doing their discovery yourself: Explore
   for targeted discovery, General for scoped
-  implementation, Specialist for critical analysis or complex implementation.
+  implementation, debugging and focused tests it can complete end to end,
+  Specialist for critical analysis or complex implementation.
   Reuse General with separate native sessions for disjoint implementations,
   not duplicated agent definitions. Omit model overrides so the Quota Governor
   can apply the role's approved subscription route.
@@ -70,8 +71,10 @@ from stale examples. Use native maintenance roles for titles and summaries.
   and acceptance tests. No concurrent edits to shared files. Build owns integration.
 - Keep at most two Go workers and one OpenAI worker concurrent. Children must not
   delegate recursively; read-only roles must not write through shell or MCP tools.
-- After relevant implementations finish, use the independent read-only Reviewer
-  (Sol Medium). Give it the original acceptance criteria, including requirements
+- After significant or risky implementations finish, use the independent
+  read-only Reviewer (Sol Medium). For routine bounded work, Build checks the
+  diff and the returned evidence without rerunning adequate checks. Give the
+  Reviewer the original acceptance criteria, including requirements
   absent from the TODOs, the authorization boundaries, and actual evidence.
   Ask for concise findings on correctness, security, missing authorized work,
   excess complexity (see strict minimalism), redundant or missing checks,

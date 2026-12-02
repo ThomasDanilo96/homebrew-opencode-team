@@ -1,5 +1,35 @@
 # BEST optimization: source review and qualification
 
+## Completion gates — 2026-12-02
+
+- **MiMo bootstrap:** the live Governor reported zero `discovery-mimo`
+  observations in all three windows. Its retained usage contained zero
+  MiMo starts and zero duration-bearing completions. Calibration requires
+  actual activity overlapping admissible snapshots from the same
+  subscription and reset cycle. Refresh only fetches the meters; even an
+  Explore model override goes through the existing automatic exclusion.
+  No supported calibration path was verified that preserves that gate.
+- **Explore:** leave the fallback order unchanged until a read-only Qwen
+  discovery task matches Sol Low on source trace, evidence and conclusion
+  with no repair. General's implementation trial is not that evidence.
+- **General pilot:** use the existing location-scoped `agents.general.model`
+  setting for Flash, not a new selector or a global default. The completed
+  controlled pair below establishes feasibility, not reliability or a
+  quota delta. Reserve the next pilot for a different bounded debugging or
+  implementation task with acceptance checks. Keep Specialist's critical
+  lane on Sol; intermediate technical work that General can own is the
+  supported Go route.
+- **Build instructions:** delegate bounded debugging, implementation and
+  focused tests as a unit only when that replaces direct work. Integrate
+  adequate evidence without rerunning it; keep independent Reviewer for
+  significant or risky changes. A focused native-context hook regression
+  failed before the change and passed afterward.
+- **Deployment:** neither provider was idle during the readiness check;
+  BEST still had active sessions and jobs. No comparison, model promotion
+  or Homebrew relink was attempted in that state. Until the resulting
+  candidate is installed and exercised, there is no operational before/after
+  OpenAI saving to report.
+
 ## Live Go General comparison — 2026-12-02
 
 The managed BEST service (`0.3.13_15`) ran the same synthetic interval-merging

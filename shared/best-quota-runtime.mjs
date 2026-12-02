@@ -519,10 +519,12 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const session = await ctx.session.get({ sessionID: event.sessionID });
     if (!session || session.parentID) return;
     event.system.push({ type: 'text', text: [
-      'BEST: Automatically delegate a bounded, ordinary implementation to General when it can replace your own direct work.',
+      'BEST: Delegate to General when it can own a bounded implementation, debugging and focused tests end to end more efficiently than direct work.',
       'Give General exclusive file scope, the contract and focused acceptance tests; omit model overrides so the Governor chooses the subscription.',
       'Do not ask the user to select a provider or supply a routing prefix. Keep architecture, ambiguous diagnoses, security-sensitive changes, integration and critical review on Sol.',
-      'Handle trivial edits directly. Do not duplicate delegated work or replay a partial execution on another provider; verify and integrate the result.',
+      'Handle trivial edits directly. Verify and integrate the result without repeating work that already has adequate evidence.',
+      'Reserve independent Reviewer for significant or risky changes, not routine bounded work with adequate checks.',
+      'Do not replay a partial execution on another provider.',
     ].join(' ') });
   }));
   // Resolve the actual request rather than overwriting the user's session model.
