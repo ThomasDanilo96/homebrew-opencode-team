@@ -50,6 +50,18 @@ esac
 }
 const ok = (result) => assert.equal(result.status, 0, result.stderr + result.stdout);
 
+test('first native launch provisions missing profiles and Handoff without overwriting existing settings', (t) => {
+  const f = fixture(t);
+  const best = f.configPath('best');
+  fs.mkdirSync(path.dirname(best), { recursive: true });
+  const settings = '{\n  // user customizations\n  "theme": "user-owned"\n}\n';
+  fs.writeFileSync(best, settings);
+  ok(f.run('best', 'run', '--help'));
+  assert.equal(fs.readFileSync(best, 'utf8'), settings);
+  assert.equal(f.config('free').default_agent, 'build');
+  assert.ok(fs.existsSync(path.join(path.dirname(best), 'v2/plugins/opencode-team.session-report/server.js')));
+});
+
 const trustedExternal = ['~/Sites/Github/*', '~/Sites/Python/*', '~/.local/bin/*', '~/Library/LaunchAgents/*',
   ...new Set([os.tmpdir(), fs.realpathSync(os.tmpdir())].map((directory) => path.join(directory, 'opencode', '*')))];
 const ordinaryGit = ['git add shared/profiles.mjs', 'git commit -m "scoped fix"',
