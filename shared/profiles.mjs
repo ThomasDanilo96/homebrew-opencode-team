@@ -290,6 +290,7 @@ function profileEnvironment(profile) {
     if (profile === 'best') {
       env.OPENCODE_CLI_CONFIG_DEFAULTS = JSON.stringify(bestCliDefaults);
       env.OPENCODE_TEAM_BEST_COMPLETION = '1';
+      if (process.platform === 'darwin') env.OPENCODE_TEAM_BEST_AUTO_CAFFEINATE = '1';
     }
   }
   return { ...env, XDG_CONFIG_HOME: path.join(roots.config, profile, 'v2/xdg-config'),
@@ -366,7 +367,7 @@ function packagedBinary() {
   persistedAssetRoot();
   const version = '2.3.2';
   const upstream = 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1';
-  const patch = 'a7ef9a6dd6c6c2db4991633becc524bbeb51e8bd9fff6ab4236a69349257d021';
+  const patch = 'ec2868a11c85e7c73b8b9d6da7e3e35a81310390d48fa2f5918af7cf8d56b74b';
   const runtime = path.join(packageRoot, 'runtime');
   const manifestFile = path.join(runtime, 'manifest.json');
   const binary = path.join(runtime, 'opencode');

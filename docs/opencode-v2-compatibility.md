@@ -55,6 +55,14 @@ explicitly adopted; updating the launcher alone does not switch them.
   mobile composer. Pairing does not add its pre-submit dialog or draft safety
   to the iPhone app. A server-side prompt veto is not equivalent to that UI.
 
+### BEST Auto Caffeinate on macOS
+
+The BEST runtime holds one idle-system-sleep assertion while it owns runnable
+session work, jobs, or direct shell requests. It releases the assertion after
+60 uninterrupted idle seconds or when that runtime exits. Open chats, parked
+inbox items, and OpenTunnel do not hold it. The assertion does not prevent
+display or lid sleep. FREE and Linux are unchanged.
+
 ### AI Handoff on mobile and Desktop
 
 Pairing authenticates the app to BEST but does not transfer TUI code or

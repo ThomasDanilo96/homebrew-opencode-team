@@ -1076,3 +1076,122 @@ diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/s
 +      if (localCommands.has(`/${serverCommand.name}`)) continue
        results.push({
          display: "/" + serverCommand.name,
+diff --git a/packages/core/src/idle-sleep.ts b/packages/core/src/idle-sleep.ts
+new file mode 100644
+--- /dev/null
++++ b/packages/core/src/idle-sleep.ts
+@@ -0,0 +1,60 @@
++import { spawn, type ChildProcess } from "node:child_process"
++import { Effect } from "effect"
++
++const enabled = process.platform === "darwin" && process.env.OPENCODE_TEAM_BEST_AUTO_CAFFEINATE === "1"
++const idleGraceMs = 60_000
++let activity = 0
++let releaseTimer: ReturnType<typeof setTimeout> | undefined
++let helper: ChildProcess | undefined
++let releasing = false
++
++const warn = (error: unknown) => console.warn("BEST Auto Caffeinate:", error)
++
++function inhibit() {
++  try {
++    // macOS watches this exact owner PID, including after SIGKILL. -i does not hold the display awake.
++    const child = spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" })
++    helper = child
++    child.unref()
++    child.on("error", warn)
++    child.once("close", (code, signal) => {
++      helper = undefined
++      const released = releasing
++      releasing = false
++      // Work that arrived while the old child was exiting starts a replacement
++      // only after it has closed. Do not loop on a failed or externally killed helper.
++      if (released && (activity > 0 || releaseTimer)) inhibit()
++      else if (!released && (code || signal)) warn(`caffeinate exited (${signal ?? code})`)
++    })
++  } catch (error) {
++    warn(error)
++  }
++}
++
++const acquire = Effect.sync(() => {
++  activity++
++  clearTimeout(releaseTimer)
++  releaseTimer = undefined
++  if (!helper) inhibit()
++})
++
++const release = Effect.sync(() => {
++  if (--activity !== 0 || !helper) return
++  releaseTimer = setTimeout(() => {
++    releaseTimer = undefined
++    if (!helper || releasing) return
++    releasing = true
++    helper.kill()
++  }, idleGraceMs)
++  releaseTimer.unref()
++})
++
++/** Covers work owned by this runtime process, not open sessions or remote connections. */
++export function withIdleSleep<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
++  if (!enabled) return work
++  return Effect.acquireUseRelease(
++    acquire,
++    () => work,
++    () => release,
++  )
++}
+diff --git a/packages/core/src/job.ts b/packages/core/src/job.ts
+--- a/packages/core/src/job.ts
++++ b/packages/core/src/job.ts
+@@ -17,6 +17,7 @@
+ } from "effect"
+ import { makeGlobalNode } from "@opencode/util/effect/app-node"
+ import { Database } from "./database/database.js"
++import { withIdleSleep } from "./idle-sleep.js"
+ import { JobList } from "./job/list.js"
+ import { type Recovery, RecoverySchema } from "./job/recovery.js"
+ import { JobTable } from "./job/sql.js"
+@@ -409,6 +410,7 @@
+             Effect.exit,
+             Effect.flatMap((exit) => settle(input.id, result.job, exit)),
+             Effect.asVoid,
++            withIdleSleep,
+             Effect.forkIn(result.job.scope, { startImmediately: true }),
+           )
+         return result.info
+diff --git a/packages/core/src/session/run-coordinator.ts b/packages/core/src/session/run-coordinator.ts
+--- a/packages/core/src/session/run-coordinator.ts
++++ b/packages/core/src/session/run-coordinator.ts
+@@ -3,2 +3,3 @@
+ import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
++import { withIdleSleep } from "../idle-sleep.js"
+ import type { Promotable } from "./inbox.js"
+@@ -105,6 +106,7 @@
+           Effect.onExit((exit) => Effect.sync(() => settle(key, execution, exit))),
+           Effect.exit,
+           Effect.asVoid,
++          withIdleSleep,
+         ),
+       )
+       return execution
+diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
+--- a/packages/core/src/session/session.ts
++++ b/packages/core/src/session/session.ts
+@@ -8,6 +8,7 @@
+ import { FSUtil } from "@opencode/util/fs-util"
+ import { Bus } from "../bus.js"
+ import { Database } from "../database/database.js"
++import { withIdleSleep } from "../idle-sleep.js"
+ import { Instance } from "../instance/service.js"
+ import { ShellResult } from "../shell/result.js"
+ import type { Skill } from "../skill.js"
+@@ -227,7 +228,7 @@
+         Effect.catchTag("Session.NotFoundError", () => Effect.void),
+         Effect.orDie,
+       )
+-    }).pipe(Effect.forkIn(scope, { startImmediately: true }))
++    }).pipe(withIdleSleep, Effect.forkIn(scope, { startImmediately: true }))
+     yield* Fiber.join(running)
+   })
+   const skill = Effect.fn("Session.skill")(function* (

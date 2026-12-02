@@ -154,7 +154,7 @@ function packagedFixture(t) {
   // Cover hashing more than one chunk, including a partial final read.
   const bytes = fs.readFileSync(path.join(f.dir, 'opencode'), 'utf8') + `// ${' '.repeat(1024 * 1024)}\n`;
   const manifest = { version: '2.3.2', upstream: 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1',
-    patch_sha256: 'a7ef9a6dd6c6c2db4991633becc524bbeb51e8bd9fff6ab4236a69349257d021',
+    patch_sha256: 'ec2868a11c85e7c73b8b9d6da7e3e35a81310390d48fa2f5918af7cf8d56b74b',
     platform: process.platform, arch: process.arch, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   fs.mkdirSync(path.dirname(path.dirname(opt)), { recursive: true });
   fs.symlinkSync(path.dirname(packageRoot), path.dirname(opt));
@@ -208,6 +208,7 @@ test('packaged BEST and FREE pin the keg runtime, Guard and BEST-only CLI defaul
   f.env.OPENCODE_CLI_CONFIG_CONTENT = '{"plugins":["caller"]}';
   f.env.OPENCODE_CLI_CONFIG_DEFAULTS = '{"theme":{"name":"caller"}}';
   f.env.OPENCODE_TEAM_BEST_COMPLETION = 'caller';
+  f.env.OPENCODE_TEAM_BEST_AUTO_CAFFEINATE = 'caller';
   const guard = path.join(f.packageRoot, 'shared/session-guard');
   for (const profile of ['best', 'free']) {
     const configPath = f.configPath(profile);
@@ -222,6 +223,8 @@ test('packaged BEST and FREE pin the keg runtime, Guard and BEST-only CLI defaul
     assert.deepEqual(JSON.parse(capture.env.OPENCODE_CONFIG_CONTENT), { plugins: [guard] });
     assert.equal(capture.env.OPENCODE_CLI_CONFIG_CONTENT, undefined);
     assert.equal(capture.env.OPENCODE_TEAM_BEST_COMPLETION, profile === 'best' ? '1' : undefined);
+    assert.equal(capture.env.OPENCODE_TEAM_BEST_AUTO_CAFFEINATE,
+      profile === 'best' && process.platform === 'darwin' ? '1' : undefined);
     if (profile === 'best') {
       assert.deepEqual(JSON.parse(capture.env.OPENCODE_CLI_CONFIG_DEFAULTS), {
         theme: { name: 'github' },
