@@ -57,6 +57,25 @@ test('66 percent monthly remainder projected to November 15 shifts compatible wo
   assert.equal(decideQuota({ kind: 'coding', candidates, forecast: prediction, now: NOW }).candidate.provider, 'openai');
 });
 
+test('General keeps usable Go headroom when only monthly pace is caution and OpenAI is critical', () => {
+  const resets = { monthly: NOW + 660 * HOUR };
+  const present = go({ rolling: 0, weekly: 5, monthly: 2 }, NOW, resets);
+  const past = go({ rolling: 0, weekly: 4.7, monthly: 1.88 }, NOW - HOUR, resets);
+  const general = [candidates[0], { ...candidates[1], agent: 'general' }];
+  const predict = sol => forecast([past, present, openai(10, NOW - HOUR), openai(sol)], NOW);
+  const prediction = predict(16);
+  assert.equal(prediction.providers['opencode-go'].limitingWindow, 'monthly');
+  assert.equal(prediction.providers['opencode-go'].state, 'CAUTION');
+  assert.equal(prediction.providers.openai.state, 'CRITICAL');
+  const select = (p, options, kind = 'coding') => decideQuota({
+    kind, candidates: general, forecast: p, options, now: NOW, preferGoForGeneral: true,
+  }).candidate.provider;
+  assert.equal(select(prediction), 'opencode-go');
+  assert.equal(select(prediction, { reserved: { 'opencode-go': { rolling: 86 } } }), 'openai');
+  assert.equal(select(prediction, undefined, 'review'), 'openai');
+  assert.equal(select(predict(10)), 'openai');
+});
+
 test('OpenAI uses actual durations, includes other constraints, never invents a week', () => {
   assert.deepEqual(Object.keys(openai(20, NOW, false).windows), ['rolling']);
   const incomplete = forecast([openai(20, NOW, false)], NOW).providers.openai;
