@@ -120,6 +120,31 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_build_retention_requires_seven_idle_days_and_respects_protection(self):
+        root = self.state / "build-scratch"
+        root.mkdir(parents=True, mode=0o700)
+        names = [root / (digit * 32) for digit in "abcd"]
+        expired, active, referenced, recent = names
+        begin = 1000000
+        for path in names:
+            path.mkdir(mode=0o700)
+            with maintenance.locked(path):
+                (path / "node_modules").mkdir()
+        with mock.patch.object(maintenance, "build_has_references", return_value=False):
+            maintenance.retire_build_scratch(self.state, False, now=begin)
+            maintenance.retire_build_scratch(self.state, False, now=begin + 86400 * 6)
+            self.assertTrue(all(path.exists() for path in names))
+        (recent / "idle-since").unlink()
+        with maintenance.locked(active), mock.patch.object(
+                maintenance, "build_has_references", side_effect=lambda path: path == referenced):
+            self.assertEqual(maintenance.retire_build_scratch(
+                self.state, True, now=begin + 86400 * 7)["eligible"], 1)
+            self.assertTrue(expired.exists())
+            self.assertEqual(maintenance.retire_build_scratch(
+                self.state, False, now=begin + 86400 * 7)["removed"], 1)
+        self.assertFalse(expired.exists())
+        self.assertTrue(all(path.exists() for path in (active, referenced, recent)))
+
     def test_uv_prune_targets_only_team_provisioning_cache(self):
         data = self.team / "data"
         cache = data / "dependencies/uv-cache"
