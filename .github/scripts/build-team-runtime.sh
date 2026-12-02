@@ -15,6 +15,8 @@ output="$(cd "$output" && pwd -P)"
 # invocation; a failed build must not leave a second upstream checkout behind.
 scratch="$(mktemp -d "$output/.build.XXXXXX")"
 trap 'cd "$output"; rm -rf -- "$scratch"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 upstream=c0ad18b402eb2827fc1ee71c171b1177b3fc02d1
 version=2.3.2
 source_sha=cb6486bf0e8a5fb49b5367beca7685e45f311bfe2a38b2ad15c6a3e3bdcf8bc9

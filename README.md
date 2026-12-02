@@ -85,6 +85,16 @@ the database, small non-blocking transactions and a PASSIVE WAL checkpoint; no f
 VACUUM, conversion, forced WAL truncation or service restart. Busy databases defer
 work. Logical reclaimed pages and main/WAL file sizes are reported separately:
 neither a freelist reduction nor a checkpoint guarantees filesystem space freed.
+The WAL worker reserves part of its existing 250 ms budget for a PASSIVE
+checkpoint and disables implicit checkpoints only on its own connection.
+A bounded vacuum slice can end with work remaining; the receipt distinguishes
+that from an interrupted SQLite statement.
+Receipts also record `space.before` and `space.after`: allocated blocks
+(`st_blocks`, deduplicated by device and inode) for the managed databases and
+sidecars, snapshots, maintenance and Serena logs, receipts, and provisioning
+cache; and separately bytes available on the volume containing the maintenance
+state. The volume delta can include unrelated activity. The final sample is
+taken before writing the new receipt. An unavailable measurement is `null`.
 Private SQLite snapshots live under the Team state root's
 `maintenance/snapshots-v1/{best,free}`; retain three verified snapshots per profile,
 deduplicated by lossless logical content. Each has a `database.db` or
@@ -122,9 +132,10 @@ protected keg; the formula-level command is not a single-keg selector.
 `npm cache npx ls` can inventory entries and `npm cache npx rm <key>` can remove
 one, but only after its consumers are known and cannot start concurrently.
 `uv cache prune --cache-dir <path>` without `--force` checks cached environments
-in use; use the owning uv version and only a confirmed Team cache root. Neither
-operation is scheduled: age alone cannot prove npm, uv or MCP will not need
-a cache entry.
+in use. Maintenance uses that native operation offline only on Team's
+`dependencies/uv-cache` provisioning cache. It skips centralized environments
+and cache-linked Serena installations, and defers on timeout. It does not prune
+shared uv, npm, or MCP caches: age alone cannot prove an entry is unused.
 
 Update checks are informational Homebrew metadata queries, with automatic metadata
 updates disabled. No package/plugin installation or automatic upgrade is performed;

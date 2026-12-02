@@ -641,6 +641,10 @@ def file_bytes(path):
     return path.stat().st_size if path.exists() else 0
 
 
+RECLAIM_SECONDS = 0.25
+CHECKPOINT_RESERVE_SECONDS = 0.05
+
+
 def reclaim(path, dry_run=False):
     path = database_path(path)
     if not path.exists():
@@ -650,7 +654,7 @@ def reclaim(path, dry_run=False):
                 "file_bytes_before": file_bytes(path),
                 "wal_bytes_before": file_bytes(Path(str(path) + "-wal"))}
     committed_pages = 0
-    deadline = time.monotonic() + 0.25
+    deadline = time.monotonic() + RECLAIM_SECONDS
     result: dict[str, object] = {"file_bytes_before": file_bytes(path),
                                "wal_bytes_before": file_bytes(Path(str(path) + "-wal"))}
     try:
@@ -660,9 +664,16 @@ def reclaim(path, dry_run=False):
             auto = connection.execute("PRAGMA auto_vacuum").fetchone()[0]
             result["status"] = "dry-run" if dry_run else "not-configured" if auto != 2 else "ok"
             if not dry_run and auto == 2:
-                connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 100)
+                vacuum_deadline = deadline
+                if connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal":
+                    # Do not let a maintenance commit also run an implicit
+                    # checkpoint. This setting is local to this connection.
+                    connection.execute("PRAGMA wal_autocheckpoint=0")
+                    vacuum_deadline -= CHECKPOINT_RESERVE_SECONDS
+                connection.set_progress_handler(lambda: int(time.monotonic() >= vacuum_deadline), 100)
+                interrupted = False
                 try:
-                    while committed_pages < 16384 and time.monotonic() < deadline:
+                    while committed_pages < 16384 and time.monotonic() < vacuum_deadline:
                         # In rollback mode, acquire the commit lock before doing work;
                         # otherwise a reader can force rollback after vacuuming pages.
                         connection.execute("BEGIN EXCLUSIVE")
@@ -678,11 +689,19 @@ def reclaim(path, dry_run=False):
                         if before == after:
                             break
                         time.sleep(0.001)
+                except sqlite3.OperationalError as error:
+                    if reason_label(error) != "deadline":
+                        raise
+                    interrupted = True
                 finally:
                     connection.set_progress_handler(None, 0)
-                if time.monotonic() >= deadline:
+                # Release any interrupted transaction before PASSIVE.
+                if interrupted:
+                    connection.rollback()
+                if interrupted or time.monotonic() >= vacuum_deadline:
                     result["status"] = "deferred"
                     result["reason"] = "deadline"
+                    result["vacuum_stop"] = "sqlite-interrupted" if interrupted else "time-slice"
             result["freelist_after"] = connection.execute("PRAGMA freelist_count").fetchone()[0]
             if not dry_run:
                 # PASSIVE never waits for readers/writers or truncates WAL. Defer a
@@ -735,6 +754,47 @@ def run_command(args, timeout):
 RECEIPT_TEMP_PREFIX = ".maintenance-receipt-"
 
 
+def uv_cache_path(data):
+    return data / "dependencies/uv-cache"
+
+
+def space_sample(data, state):
+    """Count regular files in maintenance scope; never follow links."""
+    seen = set()
+    allocated = 0
+    try:
+        directories = [state / SNAPSHOTS, state / "logs", uv_cache_path(data)]
+        files = [state / "last-scheduled.json", state / "last-manual.json",
+                 *state.glob(RECEIPT_TEMP_PREFIX + "*")]
+        for profile in PROFILES:
+            db = data / profile / "data/opencode/opencode.db"
+            files.extend(Path(str(db) + suffix) for suffix in ("", "-wal", "-shm", "-journal"))
+            directories.append(state.parent / profile / "serena/logs")
+        pending = [safe_path(path, directory=True) for path in directories]
+        pending.extend(safe_path(path) for path in files)
+        while pending:
+            path = pending.pop()
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(info.st_mode):
+                pending.extend(path.iterdir())
+            elif stat.S_ISREG(info.st_mode):
+                key = (info.st_dev, info.st_ino)
+                if key not in seen:
+                    seen.add(key)
+                    allocated += info.st_blocks * 512
+    except (OSError, ValueError):
+        allocated = None
+    try:
+        volume = os.statvfs(state)
+        available = volume.f_bavail * volume.f_frsize
+    except OSError:
+        available = None
+    return {"allocated_bytes": allocated, "volume_available_bytes": available}
+
+
 def retire_receipt_staging(state, dry_run):
     """Only callers holding the maintenance lock may retire receipt staging."""
     count = reclaimed = 0
@@ -757,10 +817,39 @@ def retire_receipt_staging(state, dry_run):
     return count, reclaimed
 
 
-def cache_cleanup(dry_run, state=None):
+def prune_uv_cache(data, dry_run):
+    try:
+        cache = safe_path(uv_cache_path(data), directory=True)
+        if not safe_path(cache / "CACHEDIR.TAG").is_file():
+            return "not-configured"
+        # This cache is only for Team provisioning. Centralized environments
+        # or a Serena installation linked back into the cache are not evictable.
+        tools = safe_path(cache.parent / "serena", directory=True)
+        if not safe_path(tools / "serena-agent/pyvenv.cfg").is_file() or any(
+                cache.glob("environments-*")) or any(
+                item.is_symlink() and item.resolve().is_relative_to(cache) for item in tools.rglob("*")):
+            return "protected"
+    except (OSError, RuntimeError, ValueError):
+        return "protected"
+    uv = shutil.which("uv")
+    if not uv:
+        return "unavailable"
+    if dry_run:
+        return "would-prune"
+    try:
+        # uv owns the cache locks. Do not select --ci, --force or a shared cache.
+        run_command([uv, "--no-config", "--offline", "cache", "prune", "--cache-dir", str(cache)], timeout=10)
+    except subprocess.TimeoutExpired:
+        return "deferred"
+    return "ok"
+
+
+def cache_cleanup(dry_run, state=None, data=None):
     pending, receipt_bytes = retire_receipt_staging(state, dry_run) if state else (0, 0)
     summary = {"status": "dry-run" if dry_run else "ok", "receipt_staging_files": pending,
                "receipt_staging_reclaimed_bytes": receipt_bytes}
+    if data:
+        summary["uv_prune"] = prune_uv_cache(data, dry_run)
     zsh = shutil.which("zsh") if sys.platform.startswith("linux") else "/bin/zsh"
     if not zsh:
         return {**summary, "candidate_bytes": 0,
@@ -880,6 +969,7 @@ def main(argv=None):
                         print(json.dumps({"profile": profile, "snapshot": entry.name,
                                           "allocated_bytes_recovered": saved}), flush=True)
                 return 0
+            before = space_sample(data, state) if not args.dry_run else None
             for profile in PROFILES:
                 database = data / profile / "data/opencode/opencode.db"
                 task(profile + ".sessions", session_report, database, args.dry_run)
@@ -891,12 +981,13 @@ def main(argv=None):
                     task(profile + ".snapshot", snapshot, database, state, profile, args.timeout, True,
                          snapshot=True)
                 task(profile + ".reclaim", reclaim, database, args.dry_run)
-            task("caches", cache_cleanup, args.dry_run, state)
+            task("caches", cache_cleanup, args.dry_run, state, data)
             task("updates", update_check, args.dry_run)
             if not args.dry_run:
                 receipt = {**identity, "started_at": started_at_run,
                            "finished_at": datetime.now(timezone.utc).isoformat(),
-                           "status": "error" if failed else "ok", "exit_code": int(failed), "tasks": tasks}
+                           "status": "error" if failed else "ok", "exit_code": int(failed), "tasks": tasks,
+                           "space": {"before": before, "after": space_sample(data, state)}}
                 save_receipt(state, origin, receipt)
     except BlockingIOError:
         print(json.dumps({"task": "maintenance", "status": "locked"}))

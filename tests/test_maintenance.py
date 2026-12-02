@@ -125,6 +125,9 @@ class MaintenanceTests(unittest.TestCase):
         cache = data / "dependencies/uv-cache"
         cache.mkdir(parents=True)
         (cache / "CACHEDIR.TAG").touch()
+        tool = cache.parent / "serena/serena-agent"
+        tool.mkdir(parents=True)
+        (tool / "pyvenv.cfg").touch()
         with mock.patch.object(maintenance.shutil, "which", return_value="/usr/bin/uv"), \
                 mock.patch.object(maintenance, "run_command", return_value="") as run:
             self.assertEqual(maintenance.prune_uv_cache(data, True), "would-prune")
@@ -133,6 +136,10 @@ class MaintenanceTests(unittest.TestCase):
             run.assert_called_once_with(
                 ["/usr/bin/uv", "--no-config", "--offline", "cache", "prune", "--cache-dir", str(cache)],
                 timeout=10)
+            link = tool / "linked-package"
+            link.symlink_to(cache)
+            self.assertEqual(maintenance.prune_uv_cache(data, False), "protected")
+            link.unlink()
             (cache / "environments-v2").mkdir()
             self.assertEqual(maintenance.prune_uv_cache(data, False), "protected")
             self.assertEqual(run.call_count, 1)
@@ -670,6 +677,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(result["committed_pages"], 0)
         self.assertEqual(result["checkpoint_status"], "deferred")
         self.assertEqual(result["reason"], "deadline")
+        self.assertEqual(result["vacuum_stop"], "time-slice")
         self.assertEqual(result["checkpoint_reason"], "deadline")
         self.assertEqual(self.rows(db), before)
         db.close()
