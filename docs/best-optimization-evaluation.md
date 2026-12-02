@@ -1,5 +1,53 @@
 # BEST optimization: source review and qualification
 
+## Live Go General comparison — 2026-12-02
+
+The managed BEST service (`0.3.13_15`) ran the same synthetic interval-merging
+bug fix in separate temporary locations. Both trials used General, the same
+file and shell permissions, Go only, and the active Governor. Each started
+with healthy Go headroom and no other Go reservation. Existing project
+sessions and configuration were not used for the fixture. The harness
+independently ran the two acceptance tests and verified they were unchanged.
+
+| Go model | Outcome | Wall s | Observed requests | Input | Output | Cache read | Cache write |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Qwen3.7 Plus, initial | Failed after reads; acceptance failed | 7.64 | 1 | 6 | 169 | 0 | 8,550 |
+| Qwen3.8 Flash | Passed both tests | 25.46 | 4 | 24 | 1,280 | 27,955 | 10,367 |
+| Qwen3.7 Plus, repeat control | Passed both tests | 39.79 | 4 | 24 | 1,472 | 28,082 | 10,617 |
+
+Both successful runs used two native reads, one edit and one shell test. No
+OpenAI repair or review was used. The first Qwen3.7 failure was not reproduced
+and cannot be assigned to model quality. The successful pair had four
+assistant records each; the separate Governor usage receipts also recorded
+four pre-transport admissions each. Neither count is a billing total.
+For base Go, applying the published per-token prices to those token
+categories gives about 0.0104 monthly percentage points for Flash versus
+0.0147 for the successful Plus control. This is a list-price estimate, not
+metered `opencode.allowance`. The official Go snapshots remained at 2% monthly,
+5% weekly and 0% rolling used; that resolution cannot distinguish the runs.
+One successful pair does not establish a general speed, cost or reliability
+advantage. It shows both models can finish one bounded debugging, edit and
+test task; Flash merits a pilot, not automatic promotion.
+
+Other routing paths examined: the public 0.3.14 Explore order prefers Sol
+Low to Go Qwen once MiMo is excluded. It can therefore use OpenAI despite
+Go capacity. This is an explicit role preference, not the General
+monthly-pace defect. Leave it unchanged until a comparable discovery trial
+shows equivalent quality. MiMo is in the live catalog but its automatic
+route fails closed while calibration is `UNKNOWN`; do not clear that
+gate, fabricate quota data or call a provider directly to evade it. Both
+Qwens are candidates for bounded implementation through General, not
+qualified substitutes for Specialist's `complex` lane, which is expressly
+OpenAI-only. The 1,572 retained Build admissions establish a concentration
+of OpenAI work, not the number of safely delegable tasks. The fixture
+demonstrates one class that can run to completion on Go.
+
+The active runtime and model matrix were not switched. Even when the session
+API returned zero active sessions, the BEST job API still reported a running
+shell job that predated the trials. Homebrew `--skip-link` still updates
+`opt`; do not use it as an idle gate. Fixture sessions were deleted through
+their own API and fixture directories removed. No push or publication.
+
 ## Follow-up — 2026-12-02, Go and tool use
 
 The public 0.3.14 release is unchanged. The observed BEST service was Team
