@@ -20,10 +20,11 @@ def runtime_resources(version, lock, local_directory)
   targets = lock.keys
   abort "invalid runtime target set" unless targets.any? && (targets - RUNTIME_TARGETS.keys).empty?
   abort "official formula requires all runtime targets" unless local_directory || targets.sort == RUNTIME_TARGETS.keys.sort
-  targets.sort.map do |target|
+  # Include the macOS restriction even when rendering a Linux-only staging formula.
+  definitions = { "macos" => ["  depends_on arch: :arm64\n"], "linux" => [] }
+  targets.sort.each do |target|
     os, arch = RUNTIME_TARGETS.fetch(target)
-    asset = lock.fetch(target)
-    digest, size = asset.values_at("sha256", "bytes")
+    digest, size = lock.fetch(target).values_at("sha256", "bytes")
     abort "invalid runtime asset lock: #{target}" unless /\A[0-9a-f]{64}\z/.match?(digest) && size.is_a?(Integer) && size.positive?
     filename = "opencode-team-runtime-2.3.2-#{target}.tar.gz"
     url = "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v#{version}/#{filename}"
@@ -33,17 +34,17 @@ def runtime_resources(version, lock, local_directory)
         File.size(file) != size || Digest::SHA256.file(file).hexdigest != digest
       url = "file://#{file}"
     end
-    <<~RUBY.lines.map { |line| "  #{line}" }.join.chomp
-      on_#{os} do
+    definitions.fetch(os) << (<<~RUBY).lines.map { |line| "  #{line}" }.join
         on_#{arch} do
           resource "team-runtime" do
             url #{url.dump}
             sha256 #{digest.dump}
           end
         end
-      end
     RUBY
-  end.join("\n\n")
+  end
+  definitions.reject { |_, blocks| blocks.empty? }
+             .map { |os, blocks| "on_#{os} do\n#{blocks.join("\n")}end\n" }.join("\n")
 end
 
 def render_formula(source, class_name, version, url, sha256, runtime: nil)
@@ -66,13 +67,10 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
   abort "source formula license not found" unless source.match?(/^  license /)
   abort "v0.3.13 requires verified Session Guard runtime resources" if version == "0.3.13" && !runtime
   if runtime
-    host_requirement = <<~'RUBY'
-      on_macos do
-        depends_on arch: :arm64
-      end
-    RUBY
     install = <<~'RUBY'
-      odie "No checksum-locked Session Guard runtime for this OS/architecture" unless resources.any? { |r| r.name == "team-runtime" }
+      unless resources.any? { |r| r.name == "team-runtime" }
+        odie "No checksum-locked Session Guard runtime for this OS/architecture"
+      end
       resource("team-runtime").stage do
         (libexec/"runtime").install "opencode", "manifest.json", "LICENSE"
       end
@@ -95,8 +93,7 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
       indented = code.lines.map { |line| line == "\n" ? line : "#{indent}#{line}" }.join
       "#{indent}# BEGIN TEAM RUNTIME\n#{indented}#{indent}# END TEAM RUNTIME\n"
     }
-    definitions = host_requirement + "\n" + runtime.lines.map { |line| line.sub(/^  /, "") }.join + "\n"
-    source.sub!("  def install\n") { "#{marked.call(definitions, "  ")}\n  def install\n#{marked.call(install, "    ")}" } ||
+    source.sub!("  def install\n") { "#{marked.call(runtime, "  ")}\n  def install\n#{marked.call(install, "    ")}" } ||
       abort("template install method not found")
     source.sub!("  test do\n") { "  test do\n#{marked.call(test_runtime, "    ")}" } ||
       abort("template test block not found")

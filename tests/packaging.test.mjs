@@ -281,7 +281,10 @@ test('runtime formula validates local resources and requires a complete platform
   writeLock(['darwin-arm64', 'linux-arm64', 'linux-x64-baseline']);
   assert.equal(render().status, 0);
   const rendered = fs.readFileSync(output, 'utf8');
-  assert.match(rendered, /on_macos do\n    depends_on arch: :arm64\n  end/);
+  assert.match(rendered, /on_macos do\n    depends_on arch: :arm64\n\n    on_arm do/);
+  for (const os of ['macos', 'linux']) {
+    assert.equal((rendered.match(new RegExp(`^  on_${os} do$`, 'gm')) ?? []).length, 1);
+  }
   assert.equal((rendered.match(/resource "team-runtime"/g) ?? []).length, 3);
   assert.equal(renderFormula(output).status, 0);
   assert.equal(fs.readFileSync(output, 'utf8'), rendered, 'promoted wiring is replaced, not duplicated');

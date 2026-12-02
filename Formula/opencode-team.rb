@@ -13,9 +13,7 @@ class OpencodeTeam < Formula
   # BEGIN TEAM RUNTIME
   on_macos do
     depends_on arch: :arm64
-  end
 
-  on_macos do
     on_arm do
       resource "team-runtime" do
         url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.13/opencode-team-runtime-2.3.2-darwin-arm64.tar.gz"
@@ -31,9 +29,7 @@ class OpencodeTeam < Formula
         sha256 "65ff31d554e0aa09b98df610523463afbcf5ef17cc30bf5005aa909dfd95fb47"
       end
     end
-  end
 
-  on_linux do
     on_intel do
       resource "team-runtime" do
         url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.13/opencode-team-runtime-2.3.2-linux-x64-baseline.tar.gz"
@@ -45,7 +41,9 @@ class OpencodeTeam < Formula
 
   def install
     # BEGIN TEAM RUNTIME
-    odie "No checksum-locked Session Guard runtime for this OS/architecture" unless resources.any? { |r| r.name == "team-runtime" }
+    unless resources.any? { |r| r.name == "team-runtime" }
+      odie "No checksum-locked Session Guard runtime for this OS/architecture"
+    end
     resource("team-runtime").stage do
       (libexec/"runtime").install "opencode", "manifest.json", "LICENSE"
     end
