@@ -60,7 +60,7 @@ grep -Fq 'actual_sha256="$(shasum -a 256 "$archive"' "$workflow"
 grep -Fq 'brew test --verbose --force opencode-team/staging/opencode-team-official' "$workflow"
 grep -Fq 'publish-stable-release:' "$workflow"
 grep -Fq 'inputs.publish_stable_release' "$workflow"
-grep -Fq 'No successful stable clean-install run found' "$workflow"
+grep -Fq 'No successful official-archive-validation run found' "$workflow"
 grep -Fq 'gh release create "$tag"' "$workflow"
 python3 - "$workflow" <<'PY'
 from pathlib import Path
@@ -185,7 +185,7 @@ import tempfile
 import textwrap
 
 text = Path(sys.argv[1]).read_text()
-step = text.split('      - name: Publish stable GitHub Release with the qualified runtime assets\n', 1)[1]
+step = text.split('      - name: Publish stable GitHub Release with qualified runtime assets\n', 1)[1]
 script = textwrap.dedent(step.split('        run: |\n', 1)[1])
 with tempfile.TemporaryDirectory(prefix='team-release-') as directory:
     root = Path(directory)

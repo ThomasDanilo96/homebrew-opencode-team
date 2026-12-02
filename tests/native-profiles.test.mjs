@@ -557,7 +557,7 @@ test('cleanup refuses foreign or edited agents and propagates launchctl failures
   assert.equal(calls().length, before);
 });
 
-test('cleanup status and non-macOS commands are read-only; fake HOME cannot address the real GUI domain', (t) => {
+test('cleanup status is read-only and fake HOME cannot address either login scheduler', (t) => {
   const f = fixture(t);
   const calls = mockCleanup(f);
   ok(f.run('cleanup', 'status'));
@@ -568,8 +568,10 @@ test('cleanup status and non-macOS commands are read-only; fake HOME cannot addr
   const hook = path.join(f.dir, 'not-macos.mjs');
   fs.writeFileSync(hook, "Object.defineProperty(process, 'platform', {value:'linux'});");
   f.env.NODE_OPTIONS = `--import=${hook}`;
-  ok(f.run('cleanup', 'enable'));
+  ok(f.run('cleanup', 'status'));
+  assert.notEqual(f.run('cleanup', 'enable').status, 0);
   assert.equal(fs.existsSync(path.join(f.home, 'Library/LaunchAgents')), false);
+  assert.equal(fs.existsSync(path.join(f.home, '.config/systemd/user')), false);
 });
 
 test('cleanup receipt failure leaves no orphan agent and a failed bootstrap is retryable (mock launchctl)', (t) => {
@@ -1542,12 +1544,13 @@ test('help/config/version need no setup; unsupported/missing profile and concurr
   for (const args of [[], ['--help'], ['version'], ['config', 'best'], ['config', 'free']]) ok(f.run(...args));
   assert.match(f.run().stdout, /only|native V2/i);
   assert.equal(f.run('config', 'free').stdout.trim(), f.configPath('free'));
-  for (const args of [['start'], ['start', 'daily'], ['config', 'daily'], ['best'], ['setup', 'unexpected']]) assert.notEqual(f.run(...args).status, 0);
+  for (const args of [['start'], ['start', 'daily'], ['config', 'daily'], ['setup', 'unexpected']]) assert.notEqual(f.run(...args).status, 0);
   fs.mkdirSync(path.join(f.team, 'config'), { recursive: true });
   fs.writeFileSync(path.join(f.team, 'config/.setup-lock'), 'another-setup');
   const result = f.run('setup');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /locked/);
+  assert.match(f.run('best').stderr, /in progress/);
   assert.equal(fs.readFileSync(path.join(f.team, 'config/.setup-lock'), 'utf8'), 'another-setup');
 });
 
