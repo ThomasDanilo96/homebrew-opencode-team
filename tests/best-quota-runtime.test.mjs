@@ -343,6 +343,7 @@ test('uncalibrated MiMo is excluded from automatic delegation without blocking q
   f.ctx.model.list = async () => ({ data: [
     { providerID: 'opencode-go', id: 'mimo-v2.6-flash' },
     { providerID: 'opencode-go', id: 'qwen3.7-plus' },
+    { providerID: 'opencode-go', id: 'qwen3.8-flash' },
     { providerID: 'openai', id: 'gpt-6.2-sol' },
   ] });
   await updateQuotaState(f.file, state => {
@@ -351,18 +352,18 @@ test('uncalibrated MiMo is excluded from automatic delegation without blocking q
   });
   const event = { tool: 'subagent', id: 'discovery', sessionID: 'parent', input: { agent: 'explore' } };
   await f.tools['execute.before'](event);
-  assert.equal(event.input.model, 'openai/gpt-6.2-sol#low');
+  assert.equal(event.input.model, 'opencode-go/qwen3.8-flash');
   const parallel = { ...event, id: 'parallel-discovery', input: { agent: 'explore' } };
   await f.tools['execute.before'](parallel);
-  assert.equal(parallel.input.model, 'opencode-go/qwen3.7-plus');
+  assert.equal(parallel.input.model, 'opencode-go/qwen3.8-flash');
   const lastGoSlot = { ...event, id: 'last-go-slot', input: { agent: 'explore' } };
   await f.tools['execute.before'](lastGoSlot);
-  assert.equal(lastGoSlot.input.model, 'opencode-go/qwen3.7-plus');
+  assert.equal(lastGoSlot.input.model, 'openai/gpt-6.2-sol#low');
   await assert.rejects(f.tools['execute.before']({ ...event, id: 'over-capacity', input: { agent: 'explore' } }),
     /no-eligible-candidate/);
   await f.tools['execute.after'](lastGoSlot);
   await f.hooks['model.request']({ sessionID: 'parallel-child', agent: 'explore', kind: 'primary',
-    model: { providerID: 'opencode-go', id: 'qwen3.7-plus' } });
+    model: { providerID: 'opencode-go', id: 'qwen3.8-flash', variant: 'default' } });
   assert.ok(readQuotaState(f.file).leases.some(l => l.scope === 'admission' && l.provider === 'opencode-go'));
   await f.tools['execute.after'](parallel);
   const model = { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'low' };
