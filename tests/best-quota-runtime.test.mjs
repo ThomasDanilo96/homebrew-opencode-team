@@ -263,7 +263,7 @@ test('delayed terminal reconciliation preserves a newer same-session admission',
   assert.ok(usage.some(entry => entry.requests === 1 && entry.agent === 'general'),
     'count the child request under the agent that dispatched it');
   assert.ok(usage.some(entry => entry.requests === 0 && entry.output === 2 && entry.agent === 'general'),
-    'an old execution cannot erase or unattributedly report the next request telemetry');
+    'an old execution cannot erase the next request’s agent-attributed telemetry');
 });
 
 test('internal instance receipt records actual host and observed callbacks without promoting injected tests to live proof', async t => {

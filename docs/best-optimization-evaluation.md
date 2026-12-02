@@ -1,5 +1,118 @@
 # BEST optimization: source review and qualification
 
+## Follow-up — 2026-12-02, Go and tool use
+
+The public 0.3.14 release is unchanged. The observed BEST service was Team
+`0.3.13_15`, OpenCode `2.3.2`; the changes below are in the development checkout
+only. The service was not restarted or switched to the checkout.
+
+### Measurements and cause
+
+Native BEST statistics, 24 hours ending 13:56 UTC. “Steps” are native model
+steps, not billed requests. `Input` is as reported by the runtime.
+
+| Model | Steps | Input | Output | Cache read | Cache write |
+|---|---:|---:|---:|---:|---:|
+| OpenAI Sol Medium | 3,609 | 12,255,675 | 854,423 | 797,678,080 | 0 |
+| OpenAI Sol Low | 222 | 987,331 | 40,367 | 11,720,448 | 0 |
+| Go Qwen3.7 Plus | 394 | 2,364 | 293,473 | 34,409,065 | 1,704,187 |
+
+Same-account, same-reset live quota samples from 08:48 to 13:55 UTC: Go monthly
+**1% → 2% used**, weekly **3% → 5% used**; OpenAI weekly **3% → 16% used**.
+Go's 5-hour meter crossed a reset and cannot be differenced. The
+[official Go windows](https://opencode.ai/docs/console/go/#usage-limits) are
+20% and 50% of the shared monthly allowance. A percentage in one window is a
+percentage of *that window*, not a separate wallet or a quantity to add
+to the others. On a given plan, a per-request `opencode.allowance` in dollars
+must be divided by the model's monthly USD limit for that plan, not the
+subscription price. The live V2 lifecycle schema and Governor receipts expose
+tokens and native cost but no typed Go allowance field. None of 52 assistant
+records from three Go children scoped to this repository contained the field.
+No per-request reconciliation was established and native cost was not used as
+a substitute.
+
+The Governor retained 4,096 usage rows (~5h13m), including **1,853 OpenAI /
+204 Go admitted requests** and **1,838 / 201 token observations**. In the
+same time range the native API showed 1,843 Sol and 201 Qwen steps. These
+are not interchangeable: the admission and completion hooks differ, and
+HTTP/WS rechecks do not count billed retries. Auxiliary title and compaction
+admissions can be counted, but their tokens are not collected by the primary
+step observer. The local report now adds agent and variant for new observations,
+with retention bounds and an explicit distinction from billed attempts.
+Legacy rows remain unattributed.
+
+In the retained decision ring, 1,572 Build admissions were Sol Medium,
+alongside 216 Specialist and 193 Reviewer admissions on Sol Medium and
+111 Explore admissions on Sol Low. General had 274 Go and 94 OpenAI
+admissions in that ring; the decision and usage rings have different cutoffs.
+In a bounded page of 100 recent sessions, successful children included
+21 Explore/OpenAI, 7 General/OpenAI, 10 General/Go, 25 Reviewer/OpenAI and
+8 Specialist/OpenAI; one Explore/Go and one General/Go were failed.
+Dispatch success is not child completion or evidence of useful output.
+We did not infer OpenAI rework from expected parent integration.
+
+Build defaults to Sol; the existing Go option for Build is a fallback, not
+its everyday primary route. New General work also preferred Sol whenever
+Go was not `NORMAL`, even with Go's 5-hour and weekly windows healthy and
+OpenAI `CRITICAL`. Replaying the same 13:57 UTC snapshot (Go monthly 98%
+remaining, monthly pace `CAUTION`; OpenAI weekly 84% remaining, `CRITICAL`)
+changed **General: Sol Medium → Go Qwen3.7 Plus**, without an inference.
+The exception requires fresh admitted capacity, positive headroom above
+the reserve, live evidence for both providers, and a monthly pace-only
+warning. Existing binding, payment, estimates, caps, review/critical roles
+and hysteresis are unchanged. Extra Usage OFF remains a manual,
+account-bound confirmation; this is not an API attestation.
+
+### Go shortlist and role matrix
+
+The public [Go catalog](https://opencode.ai/inference/go/v1/models) and
+live BEST inventory agreed on the six IDs below, with tools enabled
+and official zero retention, no training. Public catalog metadata is
+not proof that a workspace can dispatch every listed model today.
+Prices below are **monthly allowance percentage points per 1M tokens**,
+using the **base Go** allowance for illustration (in/out/cache read/write).
+
+| `opencode-go/…` | PP per 1M tokens | Context | Decision |
+|---|---|---:|---|
+| `qwen3.7-plus` | 0.667 / 2.667 / 0.067 / 0.833 | 1M | Retain General; observed successful children. Above 256k, public prices triple. |
+| `mimo-v2.6-flash` | 0.233 / 0.467 / 0.005 / — | 1.05M | Retain Explore config; automatic MiMo remains excluded without calibration. First discovery candidate to validate. |
+| `glm-5.3-flash` | 0.250 / 0.833 / 0.050 / — | 1M | Keep visual role; no local evidence to transfer coding work. |
+| `qwen3.8-flash` | 0.500 / 1.567 / 0.053 / 0.667 | 1M | First General challenger, not qualified. |
+| `minimax-m3.1-flash` | 0.750 / 3.000 / 0.075 / — | 1M | Defer: more normalized output cost than the incumbent on base Go. |
+| `minimax-m3` | 0.500 / 2.000 / 0.100 / — | 1M | Retain qualified continuity/compaction; prices double above 512k. |
+
+`glm-5.2` and `kimi-k2.7-code` were absent from both catalogs. The
+[shared-harness Patronus comparison](https://www.patronus.ai/blog/few-word-do-trick)
+solved 20/20 for Qwen3.8 Flash and GLM-5.3 Flash, 17/20 for MiMo and
+19/20 for MiniMax M3.1 Flash on a deliberately selected set; this is a
+screening signal, not BEST qualification. Go Qwen coding, MiMo discovery
+and GLM visual calibration were all `UNKNOWN` in the observed meters.
+Build, Plan, Specialist and Reviewer remain Sol Medium; Explore retains
+its approved fallbacks, title remains Luna Low on OpenAI, and Go
+MiniMax M3 with Sol Low fallback remains the qualified compaction route.
+No new model was enabled and no real savings are claimed: the changed
+route was replayed offline. A matched live comparison is still pending;
+the live Governor does not authorize the challenger for its role, and
+the production BEST service had active work.
+
+### Rust tools
+
+The live service's non-interactive shell and interactive zsh both resolve
+`rg`, `fd`, `eza`, `bat`, `delta` and `ast-grep` in Homebrew; `dust` was
+absent. Installed `ast-grep` 0.51.0 is below the existing minimum for
+untrusted input. The effective BEST config references the instructions
+that prefer native ripgrep, and Explore/Reviewer retain deny-by-default
+shell permissions. In five recent children scoped to this repository:
+38 native grep, 7 native glob, 56 native read; shell invocations beginning
+with `ls` (3), `rg` (1), `git` (7), other (10). This is not a full command
+histogram or proof that a particular prompt preference was ignored.
+No PATH, permissions, aliases or packages changed. The shell probes
+were removed through their own API; no inference was used.
+
+Verification: guarded quota suite **122 passed**, CLI suite **12 passed**,
+syntax and diff checks passed. The previous shell microbenchmark below
+does not establish token savings in this follow-up.
+
 Baseline: `37bdd16`, Team `0.3.13_2`, OpenCode `2.3.2` (`c0ad18b`).
 Assessment date: 2026-12-01. No third-party hook was installed in BEST.
 

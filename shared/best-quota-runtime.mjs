@@ -340,12 +340,15 @@ export async function setupGovernor(ctx, dependencies = {}) {
   async function recordRequest(event, state, binding) {
     const model = `${event.model.providerID}/${event.model.id}`;
     const variant = event.model.variant;
+    const agent = Object.hasOwn(kinds, event.agent) || ['title', 'summary', 'compaction'].includes(event.agent)
+      ? event.agent : undefined;
     const activityClass = classifyActivity({ provider: event.model.providerID, model, variant });
     const connection = binding ?? state.sources[event.model.providerID]?.connection;
     const at = new Date().toISOString();
-    pinned.set(`${event.sessionID}:${event.kind}`, { model, variant, activityClass, connection, startedAt: Date.now() });
+    pinned.set(`${event.sessionID}:${event.kind}`, { model, variant, agent, activityClass, connection, startedAt: Date.now() });
     await updateQuotaState(file, current => {
       current.usage.push({ at, provider: event.model.providerID, model,
+        ...(agent ? { agent } : {}),
         ...(variant ? { variant } : {}), ...(connection ? { connection } : {}),
         // Older running instances accept the variant but not the new class enum.
         // Infer High from its actual model/variant on read, without breaking them.
@@ -730,6 +733,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
         // A delayed event must not be attributed to a later request/model.
         if (request && tokens && event.created >= request.startedAt) await guarded(() => updateQuotaState(file, state => {
           state.usage.push({ at: new Date(event.created).toISOString(), provider: request.model.split('/')[0], model: request.model,
+            ...(request.agent ? { agent: request.agent } : {}),
             ...(request.variant ? { variant: request.variant } : {}), ...(request.connection ? { connection: request.connection } : {}),
             ...(request.activityClass === 'reasoning-sol-high' ? {} : { activityClass: request.activityClass }),
             durationMs: event.created - request.startedAt, requests: 0,

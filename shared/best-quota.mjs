@@ -10,6 +10,7 @@ const PROVIDERS = ['opencode-go', 'openai'];
 const KINDS = ['scan', 'analysis', 'coding', 'small', 'complex', 'architecture', 'debug', 'security', 'review', 'visual'];
 const HIGH_RISK = ['complex', 'architecture', 'debug', 'security', 'review'];
 const STATES = ['NORMAL', 'CAUTION', 'CRITICAL', 'EXHAUSTED', 'UNKNOWN'];
+const CAUTION_USED_PERCENT = 80;
 const ACTIVITY_PROVIDERS = {
   'discovery-mimo': 'opencode-go',
   'coding-qwen': 'opencode-go',
@@ -191,7 +192,7 @@ function estimateWindow(name, latest, samples, now, options) {
   let state = 'NORMAL';
   if (value.used >= 100) state = 'EXHAUSTED';
   else if (usable <= 0 || value.used >= 95 || (observedPerHour !== null && observedPerHour > sustainablePerHour)) state = 'CRITICAL';
-  else if (value.used >= 80 || (observedPerHour !== null && observedPerHour > sustainablePerHour * 0.8)) state = 'CAUTION';
+  else if (value.used >= CAUTION_USED_PERCENT || (observedPerHour !== null && observedPerHour > sustainablePerHour * 0.8)) state = 'CAUTION';
   if (freshness !== 'FRESH' || reset <= now || anomalies.includes('unexpected-decrease')) state = 'UNKNOWN';
   return { state, used: value.used, remaining, resetAt: value.resetAt, timeRemainingMs,
     ...(value.limitWindowSeconds === undefined ? {} : { limitWindowSeconds: value.limitWindowSeconds }),
@@ -502,12 +503,19 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
   // When pacing headroom is 0 for every provider (both under pressure), the
   // tie break goes to the provider with the most real remaining budget, so
   // regulation keeps routing instead of stalling; stable order is the last tie.
-  // General spends healthy Go allowance first. Under pressure, prefer Sol if
-  // it is admissible, even if both scores have fallen below the safety margin.
+  // A monthly pace warning alone need not spill General onto a more pressured
+  // Sol account. Keep the Go reserve and require both shorter windows to be healthy.
   const isPreferredLane = candidate => preferGoForGeneral && kind === 'coding'
     && candidate?.agent === 'general' && candidate.provider === 'opencode-go';
   const go = available.find(isPreferredLane);
-  const healthyGo = go && prediction.providers['opencode-go'].state === 'NORMAL' && score(go) > 0;
+  const goQuota = prediction?.providers?.['opencode-go'];
+  const solQuota = prediction?.providers?.openai;
+  const monthlyPaceOnly = goQuota?.source === 'LIVE' && solQuota?.source === 'LIVE'
+    && goQuota.state === 'CAUTION' && goQuota.limitingWindow === 'monthly'
+    && goQuota.windows.monthly?.used < CAUTION_USED_PERCENT
+    && goQuota.windows.rolling?.state === 'NORMAL' && goQuota.windows.weekly?.state === 'NORMAL'
+    && solQuota.state === 'CRITICAL';
+  const healthyGo = go && (goQuota.state === 'NORMAL' || monthlyPaceOnly) && score(go) > 0;
   const preferred = candidate => go !== undefined && (healthyGo ? candidate === go
     : candidate.agent === 'general' && candidate.provider === 'openai');
   const ordered = available.map((candidate, index) => ({ candidate, index, score: score(candidate), budget: budget(candidate) }))

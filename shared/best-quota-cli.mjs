@@ -223,10 +223,20 @@ export async function quotaCLI(args, file, scope) {
   const days = command === 'report' && rest.length ? Number(rest[1]) : 7;
   const recent = state.usage.filter(entry => Date.parse(entry.at) >= Date.now() - days * 86400000);
   const models = {};
+  const counts = { requests: 0, retries: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const metrics = Object.keys(counts);
+  const byAgent = command === 'report' ? new Map() : null;
   for (const entry of recent) {
     const key = entry.model ?? entry.provider;
-    const model = models[key] ??= { requests: 0, retries: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    for (const metric of Object.keys(model)) model[metric] += entry[metric] ?? (metric === 'requests' ? 1 : 0);
+    const model = models[key] ??= { ...counts };
+    for (const metric of metrics) model[metric] += entry[metric] ?? (metric === 'requests' ? 1 : 0);
+    if (byAgent) {
+      const variant = entry.variant ?? null, agent = entry.agent ?? null;
+      const id = JSON.stringify([key, variant, agent]);
+      if (!byAgent.has(id)) byAgent.set(id, { model: key, variant, agent, ...counts });
+      const row = byAgent.get(id);
+      for (const metric of metrics) row[metric] += entry[metric] ?? 0;
+    }
   }
   const candidates = [
     { provider: 'opencode-go', model: 'opencode-go/qwen3.7-plus', agent: 'general' },
@@ -251,7 +261,12 @@ export async function quotaCLI(args, file, scope) {
         : state.runtime?.hookVerified ? 'SIMULATED_NATIVE_ONLY' : 'UNVERIFIED' },
     sources: state.sources, policy: { ...prediction.options, cooldownMs: 300000, hysteresisPercent: 5,
       ...(state.policy ?? { mode: 'monitor' }) }, runtime: state.runtime ?? null,
-    days, models, recommended: decideQuota({ kind: 'coding', candidates, forecast: prediction,
+    days, models,
+    ...(byAgent && { observedUsage: {
+      firstAt: recent[0]?.at ?? null, lastAt: recent.at(-1)?.at ?? null, rows: [...byAgent.values()],
+      note: 'Retained Governor events only; requests are pre-transport observations, not billed attempts. Native steps and provider quota are separate.',
+    } }),
+    recommended: decideQuota({ kind: 'coding', candidates, forecast: prediction,
       previous: state.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === 'general'),
       options: state.policy, preferGoForGeneral: true }),
     routing: (() => {
