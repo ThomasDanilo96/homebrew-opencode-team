@@ -120,6 +120,19 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_build_reference_probe_ignores_only_its_own_maintenance_lock(self):
+        scratch = self.state / "build-scratch" / ("a" * 32)
+        scratch.mkdir(parents=True, mode=0o700)
+        lock_rows = f"p{os.getpid()}\nf3\nn{scratch}/maintenance.lock\n".encode()
+        with mock.patch.object(maintenance.shutil, "which", return_value="/usr/sbin/lsof"), \
+                mock.patch.object(maintenance.subprocess, "run") as run:
+            run.return_value = subprocess.CompletedProcess([], 1, lock_rows, b"")
+            self.assertFalse(maintenance.build_has_references(scratch))
+            run.return_value.stdout += f"f4\nn{scratch}/node_modules/package\n".encode()
+            self.assertTrue(maintenance.build_has_references(scratch))
+            run.return_value.stdout = lock_rows.replace(f"p{os.getpid()}\n".encode(), b"p999999999\n")
+            self.assertTrue(maintenance.build_has_references(scratch))
+
     def test_build_retention_requires_seven_idle_days_and_respects_protection(self):
         root = self.state / "build-scratch"
         root.mkdir(parents=True, mode=0o700)

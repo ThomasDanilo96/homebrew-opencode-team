@@ -773,7 +773,14 @@ def build_has_references(path):
                                 capture_output=True, timeout=6)
     except (OSError, subprocess.SubprocessError):
         return True
-    return result.returncode != 1 or bool(result.stdout or result.stderr)
+    if result.stderr or result.returncode not in (0, 1):
+        return True
+    if not result.stdout:
+        return result.returncode != 1
+    # This probe runs under the workspace lease. Its own lock descriptor is
+    # not a consumer; a different PID or any other open path still protects it.
+    fields = [line for line in result.stdout.splitlines() if not re.fullmatch(rb"f[0-9]+", line)]
+    return fields != [f"p{os.getpid()}".encode(), b"n" + os.fsencode(path / "maintenance.lock")]
 
 
 def build_allocated_bytes(path, deadline=None):
