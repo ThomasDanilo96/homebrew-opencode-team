@@ -58,7 +58,8 @@ jobs:
            printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
       - name: Verify installed Explore fallback and quota gates
         run: |
-          node --test --test-name-pattern='uncalibrated MiMo' "$TEAM_PACKAGE/tests/best-quota-runtime.test.mjs"
+          "$(brew --prefix node@22)/bin/node" --test --test-name-pattern='uncalibrated MiMo' \
+            "$TEAM_PACKAGE/tests/best-quota-runtime.test.mjs"
       - name: Verify first launch and the installed native scheduler
         timeout-minutes: 12
         run: |
