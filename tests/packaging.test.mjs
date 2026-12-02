@@ -20,7 +20,7 @@ function runtimeFixture(temp) {
   } }));
   return { dir, lock, asset };
 }
-test('source Homebrew formula installs a working portable launcher without obsolete assets', (t) => {
+test('Homebrew formula installs the launcher without obsolete assets', (t) => {
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'team-formula-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const mock = `require 'pathname'
@@ -44,6 +44,19 @@ class Formula
   def opt_prefix; Pathname.new(ENV.fetch('MOCK_PREFIX')); end
   def formula_opt_bin(*); File.dirname(ENV.fetch('MOCK_NODE')); end
   def chmod(mode, file); File.chmod(mode, file); end
+  def resources; [Struct.new(:name).new("team-runtime")]; end
+  def resource(name)
+    raise "unexpected resource #{name}" unless name == "team-runtime"
+    libexec.join("fixture").mkpath
+    stage = Object.new
+    stage.define_singleton_method(:stage) do |&block|
+      Dir.chdir(ENV.fetch('MOCK_PREFIX') + "/libexec/fixture") do
+        %w[opencode manifest.json LICENSE].each { |file| File.write(file, "fixture") }
+        block.call
+      end
+    end
+    stage
+  end
 end
 load ARGV.fetch(0)
 abort 'unexpected dependencies' unless OpencodeTeam.dependencies.sort == ['git','node@22','uv'].sort
@@ -253,9 +266,10 @@ test('runtime formula validates local resources and requires a complete platform
   fs.writeFileSync(asset, bytes);
   const entry = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
   const writeLock = (targets) => fs.writeFileSync(lock, JSON.stringify(Object.fromEntries(targets.map((target) => [target, entry]))));
-  const render = (...extra) => spawnSync('ruby', [path.join(root, '.github/scripts/render-staging-formula.rb'),
-    '--runtime', path.join(root, 'Formula/opencode-team.rb'), output, 'OpencodeTeam', '0.3.13',
+  const renderFormula = (input, ...extra) => spawnSync('ruby', [path.join(root, '.github/scripts/render-staging-formula.rb'),
+    '--runtime', input, output, 'OpencodeTeam', '0.3.13',
     'file:///candidate.tar.gz', 'a'.repeat(64), lock, ...extra], { encoding: 'utf8' });
+  const render = (...extra) => renderFormula(path.join(root, 'Formula/opencode-team.rb'), ...extra);
   writeLock(['darwin-arm64']);
   assert.equal(render(temp).status, 0);
   assert.match(fs.readFileSync(output, 'utf8'), /on_macos do[\s\S]+on_arm do[\s\S]+resource "team-runtime"/);
@@ -269,6 +283,8 @@ test('runtime formula validates local resources and requires a complete platform
   const rendered = fs.readFileSync(output, 'utf8');
   assert.match(rendered, /on_macos do\n    depends_on arch: :arm64\n  end/);
   assert.equal((rendered.match(/resource "team-runtime"/g) ?? []).length, 3);
+  assert.equal(renderFormula(output).status, 0);
+  assert.equal(fs.readFileSync(output, 'utf8'), rendered, 'promoted wiring is replaced, not duplicated');
 });
 
 test('release handoff binds archive, commit, source and complete operational instructions', t => {

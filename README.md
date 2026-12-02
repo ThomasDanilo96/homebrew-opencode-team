@@ -18,11 +18,11 @@ See [Hybrid validation](docs/best-hybrid-validation.md) for comparison and relea
 
 ## Setup
 
-With [v0.3.13](docs/releases/v0.3.13.md), Homebrew installs a private,
+With [v0.3.13](https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/tag/v0.3.13), Homebrew installs a private,
 precompiled OpenCode 2.3.2 runtime shared by BEST and FREE. It leaves standard
 OpenCode and its service settings alone. The older v0.3.12 formula requires
 OpenCode V2 separately. Requirements: Node.js 22.16+ (Homebrew uses `node@22`),
-Git and uv. See the [changelog](CHANGELOG.md) for the release changes.
+Git and uv. See the [changelog](CHANGELOG.md) and [qualification notes](docs/releases/v0.3.13.md).
 
 The retention fork is not required. Historical compatibility and the safe
 transition constraint are documented in
@@ -34,6 +34,9 @@ Finish pending work and close the old profile hosts normally before the first
 official launch; do not run both runtimes against the same active profile.
 
 ```sh
+brew tap ThomasDanilo96/opencode-team
+brew trust --formula ThomasDanilo96/opencode-team/opencode-team
+brew install ThomasDanilo96/opencode-team/opencode-team
 opencode-team best
 # In BEST: /connect OpenCode Go; /connect OpenAI using ChatGPT sign-in.
 opencode-team free

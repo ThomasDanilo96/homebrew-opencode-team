@@ -53,10 +53,15 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
   abort "only file and HTTPS staging URLs are permitted" unless url.start_with?("file://", "https://")
 
   source = source.dup
+  # A promoted formula can be the input for the next staging build.
+  source.gsub!(/^([ ]+)# BEGIN TEAM RUNTIME\n.*?^\1# END TEAM RUNTIME\n\n?/m, "")
+  source.gsub!(/^  (?:version|revision) .*\n/, "")
   source.sub!(/^class OpencodeTeam < Formula$/, "class #{class_name} < Formula") || abort("source formula class not found")
   source.gsub!(/^  disable! .*\n/, "")
   source.sub!(/^  url .*$/, "  url #{url.dump}") || abort("source formula URL not found")
-  source.sub!(/^(  url .*\n)/) { "#{$1}  version #{version.dump}\n" } || abort("could not set staging formula version")
+  unless url.end_with?("/archive/refs/tags/v#{version}.tar.gz")
+    source.sub!(/^(  url .*\n)/) { "#{$1}  version #{version.dump}\n" } || abort("could not set staging formula version")
+  end
   source.sub!(/^  sha256 .*$/, "  sha256 #{sha256.dump}") || abort("source formula SHA-256 not found")
   abort "source formula license not found" unless source.match?(/^  license /)
   abort "v0.3.13 requires verified Session Guard runtime resources" if version == "0.3.13" && !runtime
@@ -86,9 +91,14 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
         assert_equal "opencode v2.3.2", shell_output("#{bin}/opencode-team #{profile} --version").strip
       end
     RUBY
-    source.sub!("  def install\n") { "#{host_requirement.lines.map { |line| "  #{line}" }.join}\n#{runtime}\n\n  def install\n#{install.lines.map { |line| "    #{line}" }.join}" } ||
+    marked = ->(code, indent) {
+      indented = code.lines.map { |line| line == "\n" ? line : "#{indent}#{line}" }.join
+      "#{indent}# BEGIN TEAM RUNTIME\n#{indented}#{indent}# END TEAM RUNTIME\n"
+    }
+    definitions = host_requirement + "\n" + runtime.lines.map { |line| line.sub(/^  /, "") }.join + "\n"
+    source.sub!("  def install\n") { "#{marked.call(definitions, "  ")}\n  def install\n#{marked.call(install, "    ")}" } ||
       abort("template install method not found")
-    source.sub!("  test do\n") { "  test do\n#{test_runtime.lines.map { |line| "    #{line}" }.join}" } ||
+    source.sub!("  test do\n") { "  test do\n#{marked.call(test_runtime, "    ")}" } ||
       abort("template test block not found")
   end
 
