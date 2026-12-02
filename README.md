@@ -260,7 +260,7 @@ missing-docstring policy. See [0.3.3 validation](docs/best-context7-validation.m
 | Optional Plan / independent Reviewer | `openai/gpt-6.2-sol#medium` |
 | Specialist: complex scoped implementation or critical analysis | `openai/gpt-6.2-sol#medium` |
 | General | `opencode-go/qwen3.7-plus` (Governor can select Sol for a new delegation) |
-| Explore | `opencode-go/mimo-v2.6-flash` |
+| Explore | `opencode-go/mimo-v2.6-flash`; Governor fallbacks for new delegations: Sol Low, then Go Qwen |
 | Title | `openai/gpt-6-luna#low` |
 | Summary / compaction (continuity retained) | `opencode-go/minimax-m3` |
 

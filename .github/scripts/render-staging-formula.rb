@@ -16,7 +16,7 @@ RUNTIME_TARGETS = {
 }.freeze
 
 def runtime_resources(version, lock, local_directory)
-  abort "Session Guard runtime is for v0.3.13 only" unless version == "0.3.13"
+  abort "Session Guard runtime requires v0.3.13 or later" if Gem::Version.new(version) < Gem::Version.new("0.3.13")
   targets = lock.keys
   abort "invalid runtime target set" unless targets.any? && (targets - RUNTIME_TARGETS.keys).empty?
   abort "official formula requires all runtime targets" unless local_directory || targets.sort == RUNTIME_TARGETS.keys.sort
@@ -65,7 +65,9 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
   end
   source.sub!(/^  sha256 .*$/, "  sha256 #{sha256.dump}") || abort("source formula SHA-256 not found")
   abort "source formula license not found" unless source.match?(/^  license /)
-  abort "v0.3.13 requires verified Session Guard runtime resources" if version == "0.3.13" && !runtime
+  if Gem::Version.new(version) >= Gem::Version.new("0.3.13") && !runtime
+    abort "v#{version} requires verified Session Guard runtime resources"
+  end
   if runtime
     install = <<~'RUBY'
       unless resources.any? { |r| r.name == "team-runtime" }

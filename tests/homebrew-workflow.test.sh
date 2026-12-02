@@ -189,9 +189,9 @@ step = text.split('      - name: Publish stable GitHub Release with qualified ru
 script = textwrap.dedent(step.split('        run: |\n', 1)[1])
 with tempfile.TemporaryDirectory(prefix='team-release-') as directory:
     root = Path(directory)
-    (root / 'VERSION').write_text('0.3.13\n')
-    (root / 'CHANGELOG.md').write_text('Release notes\n')
-    (root / 'git').write_text('#!/bin/sh\nprintf "%s\\trefs/tags/v0.3.13\\n" "$VERIFIED_TAG_SHA"\n')
+    (root / 'VERSION').write_text(Path('VERSION').read_text())
+    (root / 'CHANGELOG.md').write_text(f'# Changelog\n\n## {Path("VERSION").read_text().strip()}\n\nExplore fix\n\n## 0.3.12\n\nOld notes\n')
+    (root / 'git').write_text('#!/bin/sh\nprintf "%s\\trefs/tags/v%s\\n" "$VERIFIED_TAG_SHA" "$(cat VERSION)"\n')
     staging = root / '.github/scripts/stage-qualified-runtime.sh'
     staging.parent.mkdir(parents=True)
     staging.write_text('mkdir "$2"\ncp fixture/* "$2/"\n')
@@ -219,6 +219,7 @@ if args[:2] == ['run', 'download']:
 if args[:2] == ['release', 'create']:
     assert '--draft' in args and '--verify-tag' in args
     assert len([a for a in args if a.endswith('.tar.gz')]) == 3
+    assert Path(args[args.index('--notes-file')+1]).read_text().strip() == 'Explore fix'
     sys.exit(1 if scenario == 'failed' else 0)
 if args[:2] == ['release', 'edit']:
     Path('published').touch()
@@ -227,7 +228,8 @@ assert args[:2] == ['release', 'view']
 if '--jq' in args:
     print(3 if scenario == 'missing-asset' else 4)
 else:
-    print(json.dumps({'tagName': 'v0.3.13', 'isDraft': False, 'isPrerelease': False, 'url': 'https://example.invalid/release'}))
+    print(json.dumps({'tagName': 'v' + Path('VERSION').read_text().strip(),
+                      'isDraft': False, 'isPrerelease': False, 'url': 'https://example.invalid/release'}))
 ''')
     for name in ['git', 'gh']:
         (root / name).chmod(0o755)

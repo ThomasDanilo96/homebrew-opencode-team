@@ -126,14 +126,10 @@ jobs:
           # into Formula/opencode-team.rb or used as a release checksum.
           staging_sha256="$(shasum -a 256 "$archive" | awk '{print $1}')"
           bundle="$RUNNER_TEMP/opencode-team-$version-handoff"
-          runtime_args=()
-          if [ "$version" = "0.3.13" ]; then
-            assets="$RUNNER_TEMP/qualified-runtime"
-            bash .github/scripts/stage-qualified-runtime.sh "$candidate_sha" "$assets"
-            runtime_args+=("$assets")
-          fi
+          assets="$RUNNER_TEMP/qualified-runtime"
+          bash .github/scripts/stage-qualified-runtime.sh "$candidate_sha" "$assets"
           ruby .github/scripts/render-staging-formula.rb \
-            --handoff "$archive" "$candidate_sha" "$PWD" "$bundle" "${runtime_args[@]}"
+            --handoff "$archive" "$candidate_sha" "$PWD" "$bundle" "$assets"
           cp "$bundle/opencode-team-staging.rb" "$formula"
           printf 'CANDIDATE_ARCHIVE_SHA256=%s\n' "$staging_sha256" >> "$GITHUB_ENV"
           ruby -c "$formula"
@@ -240,21 +236,15 @@ jobs:
           fi
           brew tap-new --no-git opencode-team/staging
           formula="$(brew --repo opencode-team/staging)/Formula/opencode-team-official.rb"
-          if [ "$version" = "0.3.13" ]; then
-            assets="$RUNNER_TEMP/qualified-runtime"
-            receipt="$RUNNER_TEMP/phase-a-receipt"
-            gh run download "$PHASE_A_RUN_ID" --repo "$GITHUB_REPOSITORY" --name qualified-runtime-receipt --dir "$receipt"
-            matrix_run="$(jq -er '.matrix_run' "$receipt/runtime-receipt.json")"
-            bash .github/scripts/stage-qualified-runtime.sh "$(git rev-parse HEAD)" "$assets" "$matrix_run"
-            cmp "$receipt/runtime-receipt.json" "$assets/runtime-receipt.json"
-            ruby .github/scripts/render-staging-formula.rb --runtime \
-              Formula/opencode-team.rb "$formula" OpencodeTeamOfficial "$version" \
-              "$archive_url" "$actual_sha256" "$assets/runtime-lock.json" "$assets"
-          else
-            ruby .github/scripts/render-staging-formula.rb \
-              Formula/opencode-team.rb "$formula" OpencodeTeamOfficial "$version" \
-              "$archive_url" "$actual_sha256"
-          fi
+          assets="$RUNNER_TEMP/qualified-runtime"
+          receipt="$RUNNER_TEMP/phase-a-receipt"
+          gh run download "$PHASE_A_RUN_ID" --repo "$GITHUB_REPOSITORY" --name qualified-runtime-receipt --dir "$receipt"
+          matrix_run="$(jq -er '.matrix_run' "$receipt/runtime-receipt.json")"
+          bash .github/scripts/stage-qualified-runtime.sh "$(git rev-parse HEAD)" "$assets" "$matrix_run"
+          cmp "$receipt/runtime-receipt.json" "$assets/runtime-receipt.json"
+          ruby .github/scripts/render-staging-formula.rb --runtime \
+            Formula/opencode-team.rb "$formula" OpencodeTeamOfficial "$version" \
+            "$archive_url" "$actual_sha256" "$assets/runtime-lock.json" "$assets"
           ruby -c "$formula"
           brew install --verbose opencode-team/staging/opencode-team-official
           brew test --verbose --force opencode-team/staging/opencode-team-official
@@ -423,8 +413,11 @@ jobs:
           done
           # The stable tap cannot fetch draft assets. Publish the exact
           # qualified bytes before promoting the tap and running clean-install.
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v heading="## $version" '$0 == heading { section=1; next } section && /^## / { exit } section' CHANGELOG.md > "$notes"
+          test -s "$notes"
           gh release create "$tag" "$assets"/opencode-team-runtime-2.3.2-*.tar.gz \
-            "$assets/runtime-lock.json" --draft --verify-tag --title "OpenCode Team $tag" --notes-file CHANGELOG.md
+            "$assets/runtime-lock.json" --draft --verify-tag --title "OpenCode Team $tag" --notes-file "$notes"
           test "$(gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft) | .assets | length')" = 4
           gh release edit "$tag" --draft=false --latest
           release_json="$(gh release view "$tag" --json tagName,isDraft,isPrerelease,url)"

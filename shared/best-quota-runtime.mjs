@@ -7,7 +7,7 @@ const kinds = { build: 'coding', general: 'coding', explore: 'scan', specialist:
   reviewer: 'review', plan: 'architecture', 'visual-designer': 'visual' };
 const candidate = (agent, model) => ({ agent, model, provider: model.split('/')[0] });
 const exploreFallback = 'openai/gpt-6.2-sol#low';
-const goBuild = 'opencode-go/qwen3.7-plus';
+const goQwen = 'opencode-go/qwen3.7-plus';
 const goCompaction = 'opencode-go/minimax-m3';
 const openaiCompaction = 'openai/gpt-6.2-sol#low';
 const blocked = (reason = 'admission-denied') => {
@@ -189,9 +189,13 @@ export async function setupGovernor(ctx, dependencies = {}) {
         // hysteresis must not pin yesterday's Medium over today's qualified High.
         previous: agent === 'build' ? undefined : current.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === agent),
         options: { ...current.policy, reserved } };
-      // Explore uses OpenAI only when the configured model cannot be admitted.
-      if (candidates.some(value => value.model === exploreFallback) && agent === 'explore') {
-        decision = decideQuota({ ...routing, candidates: candidates.filter(value => value.model !== exploreFallback) });
+      // Explore prefers its configured model, then Sol Low, then Go Qwen.
+      // Resumed children have a single pinned candidate and never reroute.
+      if (agent === 'explore' && models.length > 1) {
+        for (const { model } of models) {
+          const next = decideQuota({ ...routing, candidates: candidates.filter(value => value.model === model) });
+          if (!next.blocked) { decision = next; break; }
+        }
       }
       if (compaction) {
         decision = decideQuota({ ...routing, previous: undefined, candidates: candidates.filter(value => value.model === goCompaction) });
@@ -279,7 +283,10 @@ export async function setupGovernor(ctx, dependencies = {}) {
     if (agent === 'general') {
       const alternative = await configuredModel('specialist');
       if (alternative?.startsWith('openai/')) models.push(candidate(agent, alternative));
-    } else if (agent === 'explore') models.push(candidate(agent, exploreFallback));
+    } else if (agent === 'explore') {
+      if (configured !== exploreFallback) models.push(candidate(agent, exploreFallback));
+      if (configured !== goQwen) models.push(candidate(agent, goQwen));
+    }
     if (event.input.model && !models.some(m => m.model === event.input.model)) {
       if (active(readQuotaState(file))) blocked('delegation-model-override');
       return;
@@ -368,13 +375,13 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const scoped = event.kind === 'compaction' && receipt?.scoped;
     const exactModel = `${model}${event.model.variant ? `#${event.model.variant}` : ''}`;
     if (scoped && receipt.model !== exactModel) blocked('compaction-model-changed');
-    if (fallback && exactModel !== goBuild) blocked('build-fallback-model-changed');
-    if (fallback && receipt?.model !== goBuild) blocked('build-fallback-reservation-unavailable');
+    if (fallback && exactModel !== goQwen) blocked('build-fallback-model-changed');
+    if (fallback && receipt?.model !== goQwen) blocked('build-fallback-reservation-unavailable');
     const continuity = (event.kind === 'compaction' || event.agent === 'summary') && model === goCompaction;
     const roleModel = (await configuredModel(event.agent || 'build'))?.split('#')[0];
     const alternative = event.agent === 'general' ? (await configuredModel('specialist'))?.split('#')[0] : null;
     const compatible = model === roleModel || (event.agent === 'general' && model === alternative)
-      || (event.agent === 'explore' && `${model}#${event.model.variant}` === exploreFallback)
+      || (event.agent === 'explore' && (exactModel === exploreFallback || exactModel === goQwen))
       || (event.kind === 'title' && model === 'openai/gpt-6-luna') || continuity || scoped || fallback;
     const binding = await subscription(ctx, event.model.providerID);
     if (event.model.providerID === 'opencode-go' && !(await goPaymentSafety(state, Date.now(), binding)).certified) blocked('go-payment-safety-unverified');
@@ -544,7 +551,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
     // Use the execution start, not the last user message (which may be steering).
     const executionSteps = event.providerSwitch && busy > 0 ? messages.filter(message =>
       message.type === 'assistant' && message.agent === 'build' && message.time?.created >= busy) : [];
-    if (executionSteps.some(message => `${message.model?.providerID}/${message.model?.id}` === goBuild)) {
+    if (executionSteps.some(message => `${message.model?.providerID}/${message.model?.id}` === goQwen)) {
       blocked('build-fallback-continuation-unverified');
     }
     if (!continued && !explicit) {
@@ -572,7 +579,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const pinnedProvider = optedIn && continued ? previous.provider : null;
     const models = pinnedProvider === 'opencode-go' ? [] : [candidate('build', `${base}#${effort}`)];
     if (!explicit && effort === 'high') models.push(candidate('build', `${base}#medium`));
-    if (optedIn && pinnedProvider !== 'openai') models.push(candidate('build', goBuild));
+    if (optedIn && pinnedProvider !== 'openai') models.push(candidate('build', goQwen));
     // Choose and reserve before native request construction, under the same
     // lock as admission. Another session cannot spend the chosen envelope.
     const { state: chosenState, decision, reservation } = await choose(
@@ -584,7 +591,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
     if (decision.blocked) blocked(decision.reason);
     requestReservations.set(`${event.sessionID}:${event.kind}`, reservation);
     if (decision.candidate.provider === 'opencode-go') {
-      event.model = { providerID: 'opencode-go', id: goBuild.split('/')[1] };
+      event.model = { providerID: 'opencode-go', id: goQwen.split('/')[1] };
       event.providerSwitch.allowed = true;
     } else event.model = { ...event.model, variant: decision.candidate.model.split('#')[1] };
     effortTurns.set(event.sessionID, { busy, explicit, effort, optedIn, provider: decision.candidate.provider });

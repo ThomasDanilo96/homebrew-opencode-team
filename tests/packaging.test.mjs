@@ -120,9 +120,9 @@ test('published archive identity stays immutable while candidate versions can ad
   const url = source.match(/^  url "([^"]+)"$/m)[1];
   const sha = source.match(/^  sha256 "([0-9a-f]{64})"$/m)[1];
   // Pin the published archive, not HEAD: CI must not compare a commit to itself.
-  const publishedVersion = '0.3.12';
+  const publishedVersion = '0.3.13';
   const oldURL = `https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v${publishedVersion}.tar.gz`;
-  const oldSHA = '4a14454ca2b05ecfccc3737d7d81afa1c5a7b92a8a456bb87de872cfd65d01bc';
+  const oldSHA = 'd4bab1a7cbb8c50020a38f761c325c435b9502f19089da52160f36af94c8c5f6';
   const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   assert.match(version, /^\d+\.\d+\.\d+$/);
   const compare = (a, b) => a.split('.').reduce((order, part, i) => order || Math.sign(Number(part) - Number(b.split('.')[i])), 0);
@@ -200,7 +200,7 @@ class Formula
   def libexec; Pathname.new(ENV.fetch('MOCK_PREFIX'))/'libexec'; end
   def zsh_completion; Pathname.new(ENV.fetch('MOCK_PREFIX'))/'share/zsh/site-functions'; end
   def opt_prefix; Pathname.new(ENV.fetch('MOCK_PREFIX')); end
-  def version; "0.3.13"; end
+  def version; ${JSON.stringify(version)}; end
   def resources; ENV["MOCK_RUNTIME"] ? [Struct.new(:name).new("team-runtime")] : []; end
   def resource(name); self; end
   def stage(&block); Dir.chdir(ENV.fetch("MOCK_RUNTIME"), &block); end
@@ -262,12 +262,13 @@ test('runtime formula validates local resources and requires a complete platform
   const lock = path.join(temp, 'runtime-lock.json');
   const asset = path.join(temp, 'opencode-team-runtime-2.3.2-darwin-arm64.tar.gz');
   const output = path.join(temp, 'formula.rb');
+  const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   const bytes = Buffer.from('runtime fixture');
   fs.writeFileSync(asset, bytes);
   const entry = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
   const writeLock = (targets) => fs.writeFileSync(lock, JSON.stringify(Object.fromEntries(targets.map((target) => [target, entry]))));
   const renderFormula = (input, ...extra) => spawnSync('ruby', [path.join(root, '.github/scripts/render-staging-formula.rb'),
-    '--runtime', input, output, 'OpencodeTeam', '0.3.13',
+    '--runtime', input, output, 'OpencodeTeam', version,
     'file:///candidate.tar.gz', 'a'.repeat(64), lock, ...extra], { encoding: 'utf8' });
   const render = (...extra) => renderFormula(path.join(root, 'Formula/opencode-team.rb'), ...extra);
   writeLock(['darwin-arm64']);

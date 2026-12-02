@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.14
+
+- Fix BEST Explore delegation when MiMo is uncalibrated and Sol Low is already occupied. New delegations can fall back to Go Qwen3.7 Plus after the Governor checks model availability, account safety, effective quota and concurrency. The existing preference order and pinned models for resumed children are preserved.
+
 ## 0.3.13
 
 - Package a checksum-locked OpenCode 2.3.2 runtime for macOS arm64, Linux arm64 (glibc), and Linux x64 (glibc). BEST and FREE remain isolated from standard OpenCode.

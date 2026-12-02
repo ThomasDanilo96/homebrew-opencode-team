@@ -41,20 +41,24 @@ jobs:
       - name: Build pinned source and stage an unpublished Homebrew package
         run: |
           bash .github/scripts/build-team-runtime.sh "$TARGET" "$RUNNER_TEMP/runtime"
-          archive="$RUNNER_TEMP/opencode-team-0.3.13.tar.gz"
-          git archive --format=tar.gz --prefix=opencode-team-0.3.13/ "$GITHUB_SHA" > "$archive"
+          version="$(tr -d '[:space:]' < VERSION)"
+          archive="$RUNNER_TEMP/opencode-team-$version.tar.gz"
+          git archive --format=tar.gz --prefix="opencode-team-$version/" "$GITHUB_SHA" > "$archive"
           sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
           brew tap-new --no-git opencode-team/staging
           formula="$(brew --repo opencode-team/staging)/Formula/opencode-team-staging.rb"
           ruby .github/scripts/render-staging-formula.rb --runtime Formula/opencode-team.rb "$formula" \
-            OpencodeTeamStaging 0.3.13 "file://$archive" "$sha" \
+            OpencodeTeamStaging "$version" "file://$archive" "$sha" \
             "$RUNNER_TEMP/runtime/runtime-lock.json" "$RUNNER_TEMP/runtime"
           brew trust --formula opencode-team/staging/opencode-team-staging
           brew install opencode-team/staging/opencode-team-staging
           brew test --force opencode-team/staging/opencode-team-staging
           prefix="$(brew --prefix opencode-team/staging/opencode-team-staging)"
           "$prefix/bin/opencode-team" version
-          printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
+           printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
+      - name: Verify installed Explore fallback and quota gates
+        run: |
+          node --test --test-name-pattern='uncalibrated MiMo' "$TEAM_PACKAGE/tests/best-quota-runtime.test.mjs"
       - name: Verify first launch and the installed native scheduler
         timeout-minutes: 12
         run: |
@@ -120,18 +124,19 @@ jobs:
           name=opencode-team/staging/opencode-team-staging
           formula="$(brew --repo opencode-team/staging)/Formula/opencode-team-staging.rb"
           cp "$formula" "$RUNNER_TEMP/new.rb"
-          archive="$RUNNER_TEMP/opencode-team-0.3.12.tar.gz"
-          git archive --format=tar.gz --prefix=opencode-team-0.3.12/ v0.3.12 > "$archive"
-          git show v0.3.12:Formula/opencode-team.rb > "$RUNNER_TEMP/old-template.rb"
-          sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
-          ruby .github/scripts/render-staging-formula.rb "$RUNNER_TEMP/old-template.rb" "$RUNNER_TEMP/old.rb" \
-            OpencodeTeamStaging 0.3.12 "file://$archive" "$sha"
+          version="$(tr -d '[:space:]' < VERSION)"
+          previous="$(sed -nE 's#^  url ".*archive/refs/tags/v([0-9.]+)\.tar\.gz"$#\1#p' Formula/opencode-team.rb)"
+          test -n "$previous"
+          test "$previous" != "$version"
+          # Keep the public source and resource checksums, changing only the tap class.
+          sed 's/^class OpencodeTeam < Formula$/class OpencodeTeamStaging < Formula/' \
+            Formula/opencode-team.rb > "$RUNNER_TEMP/old.rb"
           brew uninstall --formula "$name"
           cp "$RUNNER_TEMP/old.rb" "$formula"
           brew trust --formula "$name"
           brew install "$name"
-          test "$(opencode-team version)" = "OpenCode Team 0.3.12"
-          old="$(brew --cellar "$name")/0.3.12/libexec"
+          test "$(opencode-team version)" = "OpenCode Team $previous"
+          old="$(cd "$(brew --prefix "$name")/libexec" && pwd -P)"
           profile_root="$(mktemp -d "$RUNNER_TEMP/upgrade-profiles.XXXXXX")"
           OPENCODE_TEAM_HOME="$(cd "$profile_root" && pwd -P)"
           export OPENCODE_TEAM_HOME
@@ -145,7 +150,7 @@ jobs:
           cp "$RUNNER_TEMP/new.rb" "$formula"
           brew trust --formula "$name"
           brew upgrade --formula --no-ask "$name"
-          test "$(opencode-team version)" = "OpenCode Team 0.3.13"
+          test "$(opencode-team version)" = "OpenCode Team $version"
           test -d "$old"
           brew cleanup "$name"
           test ! -e "$old"
@@ -158,7 +163,7 @@ jobs:
           brew trust --formula "$name"
           brew uninstall --formula "$name"
           brew install "$name"
-          test "$(opencode-team version)" = "OpenCode Team 0.3.12"
+          test "$(opencode-team version)" = "OpenCode Team $previous"
           test -d "$opt/shared/best-quota-plugin"
       - uses: actions/upload-artifact@v4
         with:
