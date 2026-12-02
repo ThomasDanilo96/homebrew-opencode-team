@@ -469,7 +469,8 @@ test('active Sol Build receives automatic offloading instructions without a user
   const root = request();
   await f.hooks.context(root);
   assert.equal(root.system[0].text, 'Personal instructions');
-  assert.match(root.system[1].text, /General/);
+  assert.match(root.system[1].text, /General.*debugging.*tests/);
+  assert.match(root.system[1].text, /Reserve independent Reviewer for significant or risky changes/);
   assert.doesNotMatch(root.system[1].text, /GO-OK/);
   for (const event of [{ ...request(), agent: 'reviewer' }, { ...request(), tools: {} }]) {
     await f.hooks.context(event);
