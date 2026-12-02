@@ -19,7 +19,7 @@ on:
         required: false
         type: string
       publish_stable_release:
-        description: Create the GitHub Release only after the stable tap clean-install passes
+        description: Publish qualified runtime assets after Phase B, before updating the stable tap
         required: false
         default: false
         type: boolean
@@ -388,21 +388,11 @@ jobs:
             printf 'Phase B job for tag SHA %s did not pass (result: %s)\n' "$tag_sha" "${job:-missing}" >&2
             exit 1
           fi
-          clean_runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 'Homebrew Install' --event push --branch master --limit 100 --json databaseId,headSha,conclusion)"
-          clean_run_id="$(printf '%s' "$clean_runs" | jq -r --arg sha "$GITHUB_SHA" '[.[] | select(.headSha == $sha and .conclusion == "success")][0].databaseId // empty')"
-          if [ -z "$clean_run_id" ]; then
-            printf 'No successful stable clean-install run found for master formula commit %s\n' "$GITHUB_SHA" >&2
-            exit 1
-          fi
-          clean_job="$(gh run view "$clean_run_id" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "clean-install") | .conclusion')"
-          if [ "$clean_job" != success ]; then
-            printf 'Stable clean-install for master commit %s did not pass (result: %s)\n' "$GITHUB_SHA" "${clean_job:-missing}" >&2
-            exit 1
-          fi
+          test "$tag_sha" = "$GITHUB_SHA"
           echo "tag_sha=$tag_sha" >>"$GITHUB_OUTPUT"
 
-      - name: Publish stable GitHub Release after green install gate
-        timeout-minutes: 5
+      - name: Publish stable GitHub Release with qualified runtime assets
+        timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_TAG_SHA: ${{ steps.verify-phase-b.outputs.tag_sha }}
@@ -418,11 +408,25 @@ jobs:
             printf 'Tag %s changed after Phase B verification (verified %s, current %s)\n' "$tag" "${VERIFIED_TAG_SHA:-missing}" "${current_tag_sha:-missing}" >&2
             exit 1
           fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "GitHub Release $tag already exists; verifying without replacing it."
-          elif ! gh release create "$tag" --title "OpenCode Team $tag" --generate-notes --verify-tag; then
-            echo "::warning::Release creation returned an error; checking actual published state before deciding success."
-          fi
+          phase_a="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 'Homebrew Install' --event workflow_dispatch \
+            --branch master --limit 100 --json databaseId,headSha,conclusion |
+            jq -er --arg sha "$VERIFIED_TAG_SHA" '[.[] | select(.headSha == $sha and .conclusion == "success")][0].databaseId')"
+          gh run download "$phase_a" --name qualified-runtime-receipt --dir "$RUNNER_TEMP/phase-a"
+          receipt="$RUNNER_TEMP/phase-a/runtime-receipt.json"
+          assets="$RUNNER_TEMP/runtime"
+          bash .github/scripts/stage-qualified-runtime.sh "$VERIFIED_TAG_SHA" "$assets" "$(jq -er .matrix_run "$receipt")"
+          cmp "$receipt" "$assets/runtime-receipt.json"
+          for target in darwin-arm64 linux-arm64 linux-x64-baseline; do
+            file="opencode-team-runtime-2.3.2-$target.tar.gz"
+            locked="$(jq -er --arg target "$target" '.[$target].sha256' "$assets/runtime-lock.json")"
+            test "$(shasum -a 256 "$assets/$file" | awk '{print $1}')" = "$locked"
+          done
+          # The stable tap cannot fetch draft assets. Publish the exact
+          # qualified bytes before promoting the tap and running clean-install.
+          gh release create "$tag" "$assets"/opencode-team-runtime-2.3.2-*.tar.gz \
+            "$assets/runtime-lock.json" --draft --verify-tag --title "OpenCode Team $tag" --notes-file CHANGELOG.md
+          test "$(gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft) | .assets | length')" = 4
+          gh release edit "$tag" --draft=false --latest
           release_json="$(gh release view "$tag" --json tagName,isDraft,isPrerelease,url)"
           printf '%s\n' "$release_json" | jq -e --arg tag "$tag" \
             '.tagName == $tag and .isDraft == false and .isPrerelease == false'

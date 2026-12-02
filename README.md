@@ -3,7 +3,7 @@
 Two isolated profiles on **OpenCode V2**, with one launcher and config
 generator (`shared/profiles.mjs`). Native V2 owns agents, tools, permissions,
 skills, MCP and sessions. No extra server, router, daemon, OmO, Codex bridge
-or mandatory fanout is installed. macOS setup also schedules the safe
+or mandatory fanout is installed. The Team launcher schedules the safe
 maintenance described below; it never deletes sessions.
 
 | Profile | Default | Connection |
@@ -18,13 +18,11 @@ See [Hybrid validation](docs/best-hybrid-validation.md) for comparison and relea
 
 ## Setup
 
-Install OpenCode **V2** yourself; V1 and unknown major versions are rejected.
-Setup never installs/replaces OpenCode or changes its shared service settings.
-Requirements: Node.js 22.16+ (Homebrew uses `node@22`), Git and uv.
-
-The unreleased [v0.3.13 Homebrew candidate](docs/releases/v0.3.13.md) instead
-uses a private, precompiled OpenCode 2.3.2 runtime shared by BEST and FREE.
-The public formula still serves v0.3.12 and leaves standard OpenCode alone.
+With [v0.3.13](docs/releases/v0.3.13.md), Homebrew installs a private,
+precompiled OpenCode 2.3.2 runtime shared by BEST and FREE. It leaves standard
+OpenCode and its service settings alone. The older v0.3.12 formula requires
+OpenCode V2 separately. Requirements: Node.js 22.16+ (Homebrew uses `node@22`),
+Git and uv. See the [changelog](CHANGELOG.md) for the release changes.
 
 The retention fork is not required. Historical compatibility and the safe
 transition constraint are documented in
@@ -36,14 +34,15 @@ Finish pending work and close the old profile hosts normally before the first
 official launch; do not run both runtimes against the same active profile.
 
 ```sh
-opencode-team setup
-opencode-team doctor
 opencode-team best
 # In BEST: /connect OpenCode Go; /connect OpenAI using ChatGPT sign-in.
 opencode-team free
 ```
 
-Setup provisions managed Serena **1.7.0** with uv/Python 3.13 under the dependency
+In v0.3.13 the first normal launch creates missing Team profile files without
+overwriting existing files. `opencode-team setup` is available for explicitly
+regenerating managed defaults, and `opencode-team doctor` for local checks.
+Provisioning installs managed Serena **1.7.0** with uv/Python 3.13 under the dependency
 root. ECC comes from `https://github.com/affaan-m/ECC.git`, pinned by
 `shared/ecc.lock` to `b92f181b3b748d1abbc2afd94af6aa7d8c8fca29`. Only `skills/`
 and `LICENSE` are checked out: no ECC agents, hooks, plugins or orchestrator.

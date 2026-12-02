@@ -49,11 +49,55 @@ jobs:
           ruby .github/scripts/render-staging-formula.rb --runtime Formula/opencode-team.rb "$formula" \
             OpencodeTeamStaging 0.3.13 "file://$archive" "$sha" \
             "$RUNNER_TEMP/runtime/runtime-lock.json" "$RUNNER_TEMP/runtime"
+          brew trust --formula opencode-team/staging/opencode-team-staging
           brew install opencode-team/staging/opencode-team-staging
           brew test --force opencode-team/staging/opencode-team-staging
           prefix="$(brew --prefix opencode-team/staging/opencode-team-staging)"
           "$prefix/bin/opencode-team" version
           printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
+      - name: Verify first launch and the installed native scheduler
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            export XDG_RUNTIME_DIR
+            if ! systemctl --user show --property=Version --value >/dev/null; then
+              sudo loginctl enable-linger "$(id -un)"
+            fi
+            for _ in {1..15}; do
+              systemctl --user show --property=Version --value >/dev/null 2>&1 && break
+              sleep 1
+            done
+            test -n "$(systemctl --user show --property=Version --value)"
+          fi
+          opencode-team best run --help >/dev/null
+          test -f "$HOME/.config/opencode-team/best/opencode.jsonc"
+          test -f "$HOME/.config/opencode-team/free/opencode.jsonc"
+          test -f "$HOME/.config/opencode-team/best/v2/plugins/opencode-team.session-report/server.js"
+          opencode-team free run --help >/dev/null
+
+          receipt="$HOME/.local/state/opencode-team/maintenance/last-scheduled.json"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            systemctl --user is-enabled opencode-team-maintenance.timer
+            systemctl --user is-active opencode-team-maintenance.timer
+            systemctl --user cat opencode-team-maintenance.timer | grep -Fx 'OnCalendar=*-*-* 04:15:00'
+            systemctl --user start opencode-team-maintenance.service
+          else
+            label="gui/$(id -u)/io.opencode-team.safe-caches"
+            plist="$HOME/Library/LaunchAgents/io.opencode-team.safe-caches.plist"
+            test "$(plutil -extract StartCalendarInterval.Hour raw "$plist")" = 4
+            test "$(plutil -extract StartCalendarInterval.Minute raw "$plist")" = 15
+            launchctl print "$label"
+            launchctl kickstart "$label"
+            for _ in {1..40}; do
+              test -f "$receipt" && break
+              sleep 1
+            done
+          fi
+          digest="$(shasum -a 256 "$TEAM_PACKAGE/shared/maintenance.py" | awk '{print $1}')"
+          jq -e --arg digest "$digest" \
+            '.origin == "scheduled" and .exit_code == 0 and .script_sha256 == $digest' "$receipt"
       - name: Verify installed native TUI behavior on macOS
         if: runner.os == 'macOS'
         run: |

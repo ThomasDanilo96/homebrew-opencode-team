@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.3.13
+
+- Package a checksum-locked OpenCode 2.3.2 runtime for macOS arm64, Linux arm64 (glibc), and Linux x64 (glibc). BEST and FREE remain isolated from standard OpenCode.
+- BEST gains the Governor's automatic routing and consumption controls, compaction fallback, and terminal defaults that yield to saved preferences.
+- Include Session Guard in the full TUI, AI Handoff in the TUI and mobile clients, and opt-in native services and OpenTunnel pairing. Existing connections are not imported or recreated.
+- Provision missing profiles and Handoff files on first launch without overwriting existing files.
+- Reconcile the 04:15 maintenance job in the login session. Keep three verified gzip SQLite snapshots per profile, use an incremental reclaim budget with a PASSIVE WAL checkpoint, and distinguish allocated bytes from available volume space.
+- Retire idle Team build workspaces and closed diagnostic logs after seven days; prune only the owned provisioning cache. On macOS, selectively retire idle Homebrew Team kegs under Homebrew's lock, protecting current, rollback, and referenced versions.

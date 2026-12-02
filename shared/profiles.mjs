@@ -917,7 +917,7 @@ function cleanup(action, automatic = false) {
   if (!loaded || changed) command('/bin/launchctl', ['bootstrap', `gui/${uid}`, plist], { timeout: 15000 });
   if (!quiet) console.log('Maintenance enabled: daily at 04:15; session deletion disabled; no maintenance run during setup.');
 }
-function setup() {
+function setup(initializeOnly = false) {
   nativeBinary();
   preflight();
   const updates = profiles.flatMap((p) => [{ file: configFile(p), bytes: json(configuration(p)) },
@@ -929,12 +929,15 @@ function setup() {
     ]) }, ...reportFiles.map((file) => ({ file: reportFile(p, file),
       bytes: fs.readFileSync(path.join(packageRoot, 'shared/session-report', file)) }))]);
   locked(() => {
+    const pending = initializeOnly ? updates.filter(({ file }) => !fs.existsSync(file)) : updates;
+    if (!pending.length) return;
     provision();
     for (const p of profiles) for (const directory of [path.join(roots.config, p, 'v2/xdg-config/opencode'),
       path.join(roots.data, p, 'data/opencode'), path.join(roots.state, p, 'serena'), path.join(roots.cache, p)]) mkdir(directory);
-    transaction(updates);
-    cleanup('enable', true);
+    transaction(pending);
+    if (!initializeOnly) cleanup('enable', true);
   });
+  if (initializeOnly) return;
   console.log('BEST and FREE configured for native OpenCode V2. No auth imported; connect Go and OpenAI independently inside BEST with /connect.');
   console.log('Existing sessions keep their selected model; use /models or start a new session to adopt the configured coordinator.');
 }
@@ -1002,18 +1005,20 @@ function launch(profile, args) {
   const modeChange = args.length === 2 && args[0] === 'service' && ['adopt', 'release'].includes(args[1]);
   preflight();
   checkIdle();
-  const managed = managedService(profile);
-  if (!managed && !serviceStatus && !modeChange && ['pair', 'service'].includes(args[0])) {
+  const normalLaunch = !args.length || ['run', 'mini', '-s', '--session', '-c', '--continue'].includes(args[0]);
+  if (normalLaunch && managed.some(file => !fs.existsSync(file))) setup(true);
+  const managedMode = managedService(profile);
+  if (!managedMode && !serviceStatus && !modeChange && ['pair', 'service'].includes(args[0])) {
     fail('Pairing and service changes require a qualified managed service cutover. Use service status to check the native service.');
   }
   const separator = args.indexOf('--');
-  if (managed && (args[0] === 'serve' || args.slice(0, separator < 0 ? args.length : separator)
+  if (managedMode && (args[0] === 'serve' || args.slice(0, separator < 0 ? args.length : separator)
     .some(arg => /^--(?:standalone|server)(?:=|$)/.test(arg)))) fail('Managed profiles cannot launch private servers or override the server URL');
   const serviceAction = args.join(' ');
-  if (managed && args[0] === 'service' && !modeChange && ![
+  if (managedMode && args[0] === 'service' && !modeChange && ![
     'service status', 'service start', 'service stop', 'service get remote', 'service unset remote',
   ].includes(serviceAction)) fail('Unsupported managed service command; use status, start, stop, get remote, unset remote or release');
-  if (managed && args[0] === 'pair' && !(args.length === 2 && args[1] === '--remote')) fail('Use pair --remote for native mobile pairing');
+  if (managedMode && args[0] === 'pair' && !(args.length === 2 && args[1] === '--remote')) fail('Use pair --remote for native mobile pairing');
   if (!fs.existsSync(configFile(profile)) || !fs.existsSync(instructionFile(profile))) fail('Profile not configured; run opencode-team setup');
   const { binary } = nativeBinary();
   checkIdle();
@@ -1025,9 +1030,8 @@ function launch(profile, args) {
   }
   if (!serviceStatus) repairKegReferences(profile);
   checkIdle();
-  if (managedService(profile) !== managed) fail('Profile service mode changed; retry');
-  if (['darwin', 'linux'].includes(process.platform) && !teamHome &&
-      (!args.length || ['run', 'mini', '-s', '--session', '-c', '--continue'].includes(args[0]))) {
+  if (managedService(profile) !== managedMode) fail('Profile service mode changed; retry');
+  if (['darwin', 'linux'].includes(process.platform) && !teamHome && normalLaunch) {
     try {
       if (process.platform === 'linux') locked(() => cleanup('enable', 'launch'));
       else cleanup('enable', 'launch');
@@ -1035,7 +1039,7 @@ function launch(profile, args) {
     catch (error) { console.warn(`Maintenance not reconciled: ${error.message}`); }
   }
   const nativeArgs = [...args];
-  if (!managed && !serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
+  if (!managedMode && !serviceStatus) nativeArgs.splice(separator < 0 ? nativeArgs.length : separator, 0, '--standalone');
   const child = spawn(binary, nativeArgs, { env, stdio: 'inherit' });
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const handlers = signals.map((signal) => {

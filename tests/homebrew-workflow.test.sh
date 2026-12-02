@@ -150,8 +150,9 @@ if "Verify Phase B evidence for immutable tag SHA" not in release or 'git -c cre
     raise SystemExit("publication must resolve the immutable tag SHA before checking Phase B evidence")
 if "gh run list" not in release or "--event push --branch \"$tag\"" not in release or 'select(.headSha == $sha and .conclusion == "success")' not in release or 'select(.name == "official-archive-validation")' not in release:
     raise SystemExit("publication must refuse missing, failed, or mismatched Phase B evidence")
-if 'gh run list --repo "$GITHUB_REPOSITORY" --workflow \'Homebrew Install\' --event push --branch master' not in release or 'select(.name == "clean-install")' not in release or 'clean_job" != success' not in release:
-    raise SystemExit("publication must reuse only a successful stable clean-install for the exact master formula commit")
+if 'cmp "$receipt" "$assets/runtime-receipt.json"' not in release or \
+   'stage-qualified-runtime.sh "$VERIFIED_TAG_SHA"' not in release or 'test "$tag_sha" = "$GITHUB_SHA"' not in release:
+    raise SystemExit("publication must bind each asset to the exact qualified tag and Phase A matrix receipt")
 if 'echo "tag_sha=$tag_sha" >>"$GITHUB_OUTPUT"' not in release or 'VERIFIED_TAG_SHA: ${{ steps.verify-phase-b.outputs.tag_sha }}' not in release or '"$current_tag_sha" != "$VERIFIED_TAG_SHA"' not in release:
     raise SystemExit("publication must recheck the immutable tag SHA immediately before Release creation")
 if "      actions: read\n      contents: write" not in release:
@@ -174,6 +175,7 @@ fi
 
 # Execute the real publication block with local mocks: no GitHub mutations.
 python3 - "$workflow" <<'PY'
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -183,39 +185,65 @@ import tempfile
 import textwrap
 
 text = Path(sys.argv[1]).read_text()
-step = text.split('      - name: Publish stable GitHub Release after green install gate\n', 1)[1]
+step = text.split('      - name: Publish stable GitHub Release with the qualified runtime assets\n', 1)[1]
 script = textwrap.dedent(step.split('        run: |\n', 1)[1])
 with tempfile.TemporaryDirectory(prefix='team-release-') as directory:
     root = Path(directory)
-    (root / 'VERSION').write_text('0.2.0\n')
-    (root / 'git').write_text('#!/bin/sh\nprintf "%s\\trefs/tags/v0.2.0\\n" "$VERIFIED_TAG_SHA"\n')
+    (root / 'VERSION').write_text('0.3.13\n')
+    (root / 'CHANGELOG.md').write_text('Release notes\n')
+    (root / 'git').write_text('#!/bin/sh\nprintf "%s\\trefs/tags/v0.3.13\\n" "$VERIFIED_TAG_SHA"\n')
+    staging = root / '.github/scripts/stage-qualified-runtime.sh'
+    staging.parent.mkdir(parents=True)
+    staging.write_text('mkdir "$2"\ncp fixture/* "$2/"\n')
+    fixtures = root / 'fixture'
+    fixtures.mkdir()
+    (fixtures / 'runtime-receipt.json').write_text('{"matrix_run": 13}\n')
+    targets = ('darwin-arm64', 'linux-arm64', 'linux-x64-baseline')
+    for target in targets:
+        (fixtures / f'opencode-team-runtime-2.3.2-{target}.tar.gz').write_text(target)
+    (fixtures / 'runtime-lock.json').write_text(json.dumps({
+        target: {'sha256': hashlib.sha256(target.encode()).hexdigest()} for target in targets
+    }))
     (root / 'gh').write_text('''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
-state = Path('created')
 scenario = os.environ['SCENARIO']
+if args[:2] == ['run', 'list']:
+    print(json.dumps([{'databaseId': 12, 'headSha': os.environ['VERIFIED_TAG_SHA'], 'conclusion': 'success'}]))
+    sys.exit(0)
+if args[:2] == ['run', 'download']:
+    dest = Path(args[args.index('--dir')+1]); dest.mkdir()
+    (dest/'runtime-receipt.json').write_bytes(Path('fixture/runtime-receipt.json').read_bytes())
+    sys.exit(0)
 if args[:2] == ['release', 'create']:
-    Path('create-called').touch()
-    assert scenario != 'existing', 'must never replace an existing release'
-    if scenario != 'failed': state.touch()
-    sys.exit(1 if scenario in ['timeout', 'failed'] else 0)
+    assert '--draft' in args and '--verify-tag' in args
+    assert len([a for a in args if a.endswith('.tar.gz')]) == 3
+    sys.exit(1 if scenario == 'failed' else 0)
+if args[:2] == ['release', 'edit']:
+    Path('published').touch()
+    sys.exit(0)
 assert args[:2] == ['release', 'view']
-if scenario not in ['existing', 'draft', 'prerelease', 'wrong-tag'] and not state.exists(): sys.exit(1)
-print(json.dumps({'tagName': 'v0.1.66' if scenario == 'wrong-tag' else 'v0.2.0', 'isDraft': scenario == 'draft', 'isPrerelease': scenario == 'prerelease', 'url': 'https://example.invalid/release'}))
+if '--jq' in args:
+    print(3 if scenario == 'missing-asset' else 4)
+else:
+    print(json.dumps({'tagName': 'v0.3.13', 'isDraft': False, 'isPrerelease': False, 'url': 'https://example.invalid/release'}))
 ''')
     for name in ['git', 'gh']:
         (root / name).chmod(0o755)
-    for scenario, succeeds in [('existing', True), ('created', True), ('timeout', True), ('failed', False), ('draft', False), ('prerelease', False), ('wrong-tag', False)]:
-        (root / 'created').unlink(missing_ok=True)
-        (root / 'create-called').unlink(missing_ok=True)
+    for scenario, succeeds in [('created', True), ('failed', False), ('missing-asset', False), ('bad-digest', False)]:
+        (root / 'published').unlink(missing_ok=True)
+        tmp = root / scenario
+        tmp.mkdir()
+        if scenario == 'bad-digest':
+            (fixtures / f'opencode-team-runtime-2.3.2-{targets[0]}.tar.gz').write_text('unqualified bytes')
         env = {**os.environ, 'PATH': str(root) + os.pathsep + os.environ['PATH'],
-               'VERIFIED_TAG_SHA': 'a' * 40, 'SCENARIO': scenario}
+               'VERIFIED_TAG_SHA': 'a' * 40, 'SCENARIO': scenario,
+               'RUNNER_TEMP': str(tmp), 'GITHUB_REPOSITORY': 'fixture/team'}
         result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root,
                                 env=env, capture_output=True, text=True, timeout=15)
         assert (result.returncode == 0) == succeeds, (scenario, result.returncode, result.stdout, result.stderr)
-        if scenario == 'existing':
-            assert not (root / 'create-called').exists(), 'existing release must never invoke create'
+        assert (root / 'published').exists() == succeeds
         print('Release scenario PASS:', scenario)
 PY
 
