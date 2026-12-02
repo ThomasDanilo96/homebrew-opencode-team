@@ -7,6 +7,7 @@ const kinds = { build: 'coding', general: 'coding', explore: 'scan', specialist:
   reviewer: 'review', plan: 'architecture', 'visual-designer': 'visual' };
 const candidate = (agent, model) => ({ agent, model, provider: model.split('/')[0] });
 const exploreFallback = 'openai/gpt-6.2-sol#low';
+const goDiscovery = 'opencode-go/qwen3.8-flash';
 const goQwen = 'opencode-go/qwen3.7-plus';
 const goCompaction = 'opencode-go/minimax-m3';
 const openaiCompaction = 'openai/gpt-6.2-sol#low';
@@ -189,7 +190,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
         // hysteresis must not pin yesterday's Medium over today's qualified High.
         previous: agent === 'build' ? undefined : current.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === agent),
         options: { ...current.policy, reserved } };
-      // Explore prefers its configured model, then Sol Low, then Go Qwen.
+      // Explore tries qualified Go Flash before Sol; keep the older Go backup.
       // Resumed children have a single pinned candidate and never reroute.
       if (agent === 'explore' && models.length > 1) {
         for (const { model } of models) {
@@ -284,6 +285,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       const alternative = await configuredModel('specialist');
       if (alternative?.startsWith('openai/')) models.push(candidate(agent, alternative));
     } else if (agent === 'explore') {
+      if (configured !== goDiscovery) models.push(candidate(agent, goDiscovery));
       if (configured !== exploreFallback) models.push(candidate(agent, exploreFallback));
       if (configured !== goQwen) models.push(candidate(agent, goQwen));
     }
@@ -384,7 +386,8 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const roleModel = (await configuredModel(event.agent || 'build'))?.split('#')[0];
     const alternative = event.agent === 'general' ? (await configuredModel('specialist'))?.split('#')[0] : null;
     const compatible = model === roleModel || (event.agent === 'general' && model === alternative)
-      || (event.agent === 'explore' && (exactModel === exploreFallback || exactModel === goQwen))
+      || (event.agent === 'explore' && (exactModel === exploreFallback
+        || ((model === goDiscovery || model === goQwen) && (!event.model.variant || event.model.variant === 'default'))))
       || (event.kind === 'title' && model === 'openai/gpt-6-luna') || continuity || scoped || fallback;
     const binding = await subscription(ctx, event.model.providerID);
     if (event.model.providerID === 'opencode-go' && !(await goPaymentSafety(state, Date.now(), binding)).certified) blocked('go-payment-safety-unverified');

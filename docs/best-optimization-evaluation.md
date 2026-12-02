@@ -1,5 +1,28 @@
 # BEST optimization: source review and qualification
 
+## Final Go pilot and discovery — 2026-12-02
+
+- On a new stock-aggregation fixture, Flash completed debugging, edit and
+  shell test with both independent acceptance tests passing in 24.19 s.
+  The Go-only pilot recorded 24 input, 1,358 output, 27,849 cache-read and
+  10,378 cache-write tokens. This is a second qualified bounded task, not
+  evidence for changing General's global default from Qwen3.7 Plus.
+- On the same read-only discovery fixture, Sol Low found the correct call
+  and defect (lines 3 and 3), actual 10, expected 17 and `Math.ceil`,
+  retaining negative-input rejection. Flash found the same six facts
+  without edits or shell. Its citations included `file:line` and source,
+  rather than the bare line numbers required by the strict scorer.
+  Flash took 26.58 s versus Sol's 11.66 s. Flash used 24 input / 1,726
+  output tokens and no OpenAI requests; Sol used 7,725 input / 183 output
+  and 7,168 cache-read tokens. The Qwen3.7 discovery run completed but
+  did not pass the recorded rubric, so it was not promoted based on this trial.
+- Explore now tries calibrated configured MiMo, qualified Go Flash,
+  Sol Low and the existing Plus backup, in that order. MiMo still
+  fails closed when uncalibrated. No new calibration mechanism, provider,
+  restriction or concurrency change is required. The controlled discovery
+  pair measures child-model substitution, not end-to-end savings or a
+  billable quota delta during ordinary use.
+
 ## Completion gates — 2026-12-02
 
 - **MiMo bootstrap:** the live Governor reported zero `discovery-mimo`
