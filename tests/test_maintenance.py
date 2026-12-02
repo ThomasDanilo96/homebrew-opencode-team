@@ -126,6 +126,7 @@ class MaintenanceTests(unittest.TestCase):
         revisions = ["0.3.13_12"]
         with mock.patch.object(maintenance.sys, "platform", "darwin"), \
                 mock.patch.object(maintenance.shutil, "which", return_value="/opt/homebrew/bin/brew"), \
+                mock.patch.dict(os.environ, {"OPENCODE_TEAM_HOME": ""}), \
                 mock.patch.object(maintenance, "run_command", return_value='{"status":"ok","removed":[]}') as run:
             result = maintenance.retire_kegs(self.state, script, True, revisions)
             self.assertEqual(result["status"], "ok")

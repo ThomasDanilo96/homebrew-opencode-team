@@ -1011,10 +1011,39 @@ def update_check(dry_run):
     return {"status": "informational", "outdated_count": outdated}
 
 
+def retire_kegs(state, script, dry_run, revisions=None):
+    keg = script.parents[2]
+    if sys.platform != "darwin" or keg.parent.name != "opencode-team" or keg.parent.parent.name != "Cellar":
+        return {"status": "not-packaged-macos"}
+    if os.environ.get("OPENCODE_TEAM_HOME"):
+        return {"status": "custom-root"}
+    brew = shutil.which("brew")
+    if not brew:
+        return {"status": "error", "reason": "homebrew-unavailable"}
+    previous = {}
+    if revisions is None:
+        path = safe_path(state / "last-scheduled.json", private=True)
+        if path.exists() and path.stat().st_size <= 262_144:
+            receipt = json.loads(path.read_text())
+            if receipt.get("origin") == "scheduled" and receipt.get("exit_code") == 0:
+                previous = receipt.get("tasks", {}).get("caches", {}).get("kegs", {})
+    options = dict(current=str(keg), dry_run=dry_run, revisions=revisions, previous=previous)
+    try:
+        output = run_command([brew, "ruby", str(script.with_name("retire-kegs.rb")), "--",
+                              json.dumps(options)], timeout=75)
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "reason": "homebrew-timeout"}
+    except subprocess.CalledProcessError:
+        return {"status": "error", "reason": "homebrew-helper-failed"}
+    return json.loads(output)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--retire-kegs", nargs="+", metavar="REVISION",
+                        help="recheck and retire only these unlinked Homebrew Team revisions")
     parser.add_argument("--repack-snapshots", choices=("gzip", "sqlite"),
                         help="verify and convert only published snapshots, without touching live data")
     parser.add_argument("--timeout", type=float, default=SNAPSHOT_BUDGET,
@@ -1024,6 +1053,9 @@ def main(argv=None):
         parser.error("--timeout must be finite and positive")
     if args.repack_snapshots and (args.dry_run or args.scheduled):
         parser.error("--repack-snapshots cannot be combined with --dry-run or --scheduled")
+    if args.retire_kegs and (args.scheduled or args.repack_snapshots or any(
+            not re.fullmatch(r"\d+\.\d+\.\d+(?:_\d+)?", revision) for revision in args.retire_kegs)):
+        parser.error("--retire-kegs requires explicit versions in a separate manual run")
     failed = False
     origin = "scheduled" if args.scheduled else "manual"
     started_at_run = datetime.now(timezone.utc).isoformat()
@@ -1064,6 +1096,11 @@ def main(argv=None):
     try:
         data, state = maintenance_locations()
         with locked(state):
+            if args.retire_kegs:
+                result = retire_kegs(state, script, args.dry_run, args.retire_kegs)
+                print(json.dumps(result, sort_keys=True))
+                completed = result.get("eligible" if args.dry_run else "removed", []) + result.get("missing", [])
+                return int(result["status"] != "ok" or set(completed) != set(args.retire_kegs))
             if args.repack_snapshots:
                 for profile in PROFILES:
                     directory = safe_path(state / SNAPSHOTS / profile, directory=True, private=True)
@@ -1092,7 +1129,15 @@ def main(argv=None):
                     task(profile + ".snapshot", snapshot, database, state, profile, args.timeout, True,
                          snapshot=True)
                 task(profile + ".reclaim", reclaim, database, args.dry_run)
-            task("caches", cache_cleanup, args.dry_run, state, data)
+            def caches():
+                nonlocal failed
+                report = cache_cleanup(args.dry_run, state, data)
+                if args.scheduled:
+                    report["kegs"] = retire_kegs(state, script, args.dry_run)
+                    failed |= report["kegs"]["status"] == "error"
+                return report
+
+            task("caches", caches)
             task("updates", update_check, args.dry_run)
             if not args.dry_run:
                 receipt = {**identity, "started_at": started_at_run,
@@ -1102,7 +1147,7 @@ def main(argv=None):
                 save_receipt(state, origin, receipt)
     except BlockingIOError:
         print(json.dumps({"task": "maintenance", "status": "locked"}))
-        return int(bool(args.repack_snapshots))
+        return int(bool(args.repack_snapshots or args.retire_kegs))
     except Exception as error:
         failed = True
         report = {"task": "maintenance", "status": "error", "type": type(error).__name__}

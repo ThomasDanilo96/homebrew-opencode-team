@@ -123,12 +123,20 @@ Require exit 0 and no `database.db.gz` in published snapshots before switching
 the maintenance job to the old keg. Re-enable the job afterward. Neither
 conversion accesses the running service's database.
 
-For local keg retirement, preview with `brew cleanup -n opencode-team`.
-Keep the linked keg, the chosen previous working rollback keg, and all kegs
-still referenced by a running executable, open file, service, launcher or
-config. Let old clients exit normally and recheck those references immediately
-before cleanup. Do not apply a Homebrew cleanup preview that includes any
-protected keg; the formula-level command is not a single-keg selector.
+On packaged macOS installs the scheduled job can retire a specific unlinked
+Team keg through Homebrew's native uninstall under its formula lock. It keeps
+the current keg, the preceding keg with a verified runtime, and revisions
+referenced by processes, open files, Homebrew links or managed Team
+configuration. The grace period starts on the first unreferenced observation;
+a changed install receipt, detected use, or a gap of more than two days resets
+it. The existing scheduled receipt records the observations and removals as
+`tasks.caches.kegs`. Do not use formula-wide `brew cleanup` for this: it cannot
+exclude the running or rollback revisions.
+
+For exceptional retirement without the grace period, append the explicit
+revision names to `--retire-kegs` on the installed `maintenance.py`. Use
+`--dry-run` first; both modes keep the same reference and lock checks and do
+not run SQLite maintenance.
 `npm cache npx ls` can inventory entries and `npm cache npx rm <key>` can remove
 one, but only after its consumers are known and cannot start concurrently.
 `uv cache prune --cache-dir <path>` without `--force` checks cached environments
