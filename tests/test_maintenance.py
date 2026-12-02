@@ -120,6 +120,23 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_uv_prune_targets_only_team_provisioning_cache(self):
+        data = self.team / "data"
+        cache = data / "dependencies/uv-cache"
+        cache.mkdir(parents=True)
+        (cache / "CACHEDIR.TAG").touch()
+        with mock.patch.object(maintenance.shutil, "which", return_value="/usr/bin/uv"), \
+                mock.patch.object(maintenance, "run_command", return_value="") as run:
+            self.assertEqual(maintenance.prune_uv_cache(data, True), "would-prune")
+            run.assert_not_called()
+            self.assertEqual(maintenance.prune_uv_cache(data, False), "ok")
+            run.assert_called_once_with(
+                ["/usr/bin/uv", "--no-config", "--offline", "cache", "prune", "--cache-dir", str(cache)],
+                timeout=10)
+            (cache / "environments-v2").mkdir()
+            self.assertEqual(maintenance.prune_uv_cache(data, False), "protected")
+            self.assertEqual(run.call_count, 1)
+
     def test_receipt_staging_cleanup_keeps_published_and_unknown_files(self):
         self.state.mkdir(parents=True, exist_ok=True)
         pending = self.state / ".maintenance-receipt-ok1234ab"
