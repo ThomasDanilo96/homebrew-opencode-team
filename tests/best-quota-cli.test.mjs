@@ -109,6 +109,24 @@ test('native historical reports keep aggregates, never raw metadata or monetary 
   assert.throws(() => nativeUsageReport({ data: { models: [] } }));
 });
 
+test('quota report keeps admitted requests and token observations separate by agent and model', async t => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'quota-report-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'state.json');
+  const at = new Date().toISOString();
+  const base = { at, provider: 'opencode-go', model: 'opencode-go/qwen3.7-plus' };
+  await updateQuotaState(file, state => ({ ...state, usage: [
+    { ...base, agent: 'general', requests: 1 },
+    { ...base, agent: 'general', requests: 0, output: 4, cacheRead: 10 },
+    { ...base, requests: 1 },
+  ] }));
+  const report = await quotaCLI(['report', '--days', '1'], file);
+  assert.deepEqual(report.observedUsage.rows.map(({ agent, requests, output, cacheRead }) =>
+    [agent, requests, output, cacheRead]), [['general', 1, 4, 10], [null, 1, 0, 0]]);
+  assert.equal(report.observedUsage.firstAt, at);
+  assert.equal(report.models[base.model].requests, 2);
+});
+
 test('global activation fails closed without authoritative Go Extra usage proof even with a native test receipt', async t => {
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'quota-billing-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
