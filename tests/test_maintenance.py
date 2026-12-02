@@ -665,6 +665,17 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.rows(db), before)
         db.close()
 
+    def test_wal_reclaim_reserves_checkpoint_time_inside_the_same_budget(self):
+        db = self.fixture(wal=True)
+        self.addCleanup(db.close)
+        clock = iter((0,))
+        with mock.patch.object(maintenance.time, "monotonic", side_effect=lambda: next(clock, 0.21)):
+            result = maintenance.reclaim(self.db)
+        self.assertEqual(result["status"], "deferred")
+        self.assertEqual(result["reason"], "deadline")
+        self.assertEqual(result["committed_pages"], 0)
+        self.assertIn("checkpoint", result)
+
     def test_writer_lock_error_is_prompt_and_transaction_released(self):
         db = self.fixture()
         db.execute("BEGIN IMMEDIATE")
@@ -1503,6 +1514,9 @@ except BlockingIOError:
         manual = json.loads((self.state / "last-manual.json").read_text())
         self.assertEqual(manual["run_id"], reports[0]["run_id"])
         self.assertEqual(manual["exit_code"], 1)
+        for sample in manual["space"]["before"], manual["space"]["after"]:
+            self.assertGreater(sample["allocated_bytes"], 0)
+            self.assertGreater(sample["volume_available_bytes"], 0)
         self.assertFalse((self.state / "last-scheduled.json").exists())
 
     def test_snapshot_reports_timing_ms_without_sensitive_data(self):
