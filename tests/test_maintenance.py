@@ -120,6 +120,21 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_keg_retirement_uses_only_the_packaged_homebrew_helper(self):
+        helper = self.state / "retire-kegs.rb"
+        script = self.state / "Cellar/opencode-team/0.3.13_14/libexec/shared/maintenance.py"
+        revisions = ["0.3.13_12"]
+        with mock.patch.object(maintenance.sys, "platform", "darwin"), \
+                mock.patch.object(maintenance.shutil, "which", return_value="/opt/homebrew/bin/brew"), \
+                mock.patch.object(maintenance, "run_command", return_value='{"status":"ok","removed":[]}') as run:
+            result = maintenance.retire_kegs(self.state, script, True, revisions)
+            self.assertEqual(result["status"], "ok")
+            args = run.call_args.args[0]
+            self.assertEqual(args[:2], ["/opt/homebrew/bin/brew", "ruby"])
+            self.assertEqual(args[2], str(script.with_name(helper.name)))
+            self.assertEqual(json.loads(args[-1])["revisions"], revisions)
+            self.assertTrue(json.loads(args[-1])["dry_run"])
+
     def test_build_reference_probe_ignores_only_its_own_maintenance_lock(self):
         scratch = self.state / "build-scratch" / ("a" * 32)
         scratch.mkdir(parents=True, mode=0o700)
