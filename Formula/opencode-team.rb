@@ -1,8 +1,8 @@
 class OpencodeTeam < Formula
   desc "Isolated BEST and FREE profiles for native OpenCode V2"
   homepage "https://github.com/ThomasDanilo96/homebrew-opencode-team"
-  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.14.tar.gz"
-  sha256 "06b144ba8a385b9e85b955aaba820c2f3080aaa98d9f2306e0ba9f0a1efccc41"
+  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.15.tar.gz"
+  sha256 "dbccd5cc17a55d351a27f7177e39f76fb62038ddcf62e3429c386fd0eb862151"
   license "MIT"
 
   depends_on "git"
@@ -15,8 +15,8 @@ class OpencodeTeam < Formula
 
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.14/opencode-team-runtime-2.3.2-darwin-arm64.tar.gz"
-        sha256 "d59e6a0a252c766e68e9a91fa5f52af433a1c989651acdb2e5a7d18de9cd280f"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-darwin-arm64.tar.gz"
+        sha256 "d8825563b1504216eb038cf758f5579295e0e7353d4ac137329676cb83e0c0ca"
       end
     end
   end
@@ -24,15 +24,15 @@ class OpencodeTeam < Formula
   on_linux do
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.14/opencode-team-runtime-2.3.2-linux-arm64.tar.gz"
-        sha256 "6fb91e0b32cfc2aeeaf25f03773067baedb1bf3a13ebd765b86ead1d5d515798"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-linux-arm64.tar.gz"
+        sha256 "cd5ef8772e9ba19cb61a2a1b05395735a1fed2b3e5735c9caa8a1a03a9a9f38e"
       end
     end
 
     on_intel do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.14/opencode-team-runtime-2.3.2-linux-x64-baseline.tar.gz"
-        sha256 "12ce94c5a838083a368be66bada745cd655c0a19db7dd817497e02e2e03f1262"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-linux-x64-baseline.tar.gz"
+        sha256 "1316fc7d8a70ec841be8c11762014362aed96ac4ce03d1e4b9ef07d8aa4370a9"
       end
     end
   end
@@ -71,7 +71,7 @@ class OpencodeTeam < Formula
       (config/"v2").mkpath
       (config/"opencode.jsonc").write("{}\n")
       (config/"v2/AGENTS.md").write("# Isolated Homebrew test\n")
-      assert_equal "opencode v2.3.2", shell_output("#{bin}/opencode-team #{profile} --version").strip
+      assert_equal "opencode v2.4.4", shell_output("#{bin}/opencode-team #{profile} --version").strip
     end
     # END TEAM RUNTIME
     expected_version = version.to_s
