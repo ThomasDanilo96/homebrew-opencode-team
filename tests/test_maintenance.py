@@ -27,6 +27,7 @@ for _name in ("HOME", "OPENCODE_TEAM_HOME", "TMPDIR"):
     _path = Path(os.environ.get(_name, "/")).resolve()
     if ROOT not in _path.parents:
         raise RuntimeError("Test environment escapes isolated staging")
+FIXTURE_GIT = os.environ["OPENCODE_TEAM_FIXTURE_GIT"]
 SPEC = importlib.util.spec_from_file_location("maintenance", ROOT / "shared/maintenance.py")
 assert SPEC is not None and SPEC.loader is not None
 maintenance = importlib.util.module_from_spec(SPEC)
@@ -348,7 +349,7 @@ class MaintenanceTests(unittest.TestCase):
 
         def git(*args):
             return subprocess.run(
-                ["/usr/bin/git", "-C", str(repository), "-c", "user.name=Fixture",
+                [FIXTURE_GIT, "-C", str(repository), "-c", "user.name=Fixture",
                  "-c", "user.email=fixture@example.invalid", *args],
                 capture_output=True, check=True, timeout=10,
             )
@@ -366,12 +367,12 @@ class MaintenanceTests(unittest.TestCase):
           require ARGV.fetch(0)
           file = Pathname.new(ARGV.fetch(1))
           tap = Struct.new(:path).new(file.parent.parent)
-          puts TeamUpdate.official_formula_contents(tap, file) ? "official" : "rejected"
+          puts TeamUpdate.official_formula_contents(tap, file, git_executable: ARGV.fetch(2)) ? "official" : "rejected"
         """
 
         def verdict():
             return subprocess.run(
-                ["/usr/bin/ruby", "-e", ruby, str(ROOT / "shared/update-team.rb"), str(formula)],
+                ["/usr/bin/ruby", "-e", ruby, str(ROOT / "shared/update-team.rb"), str(formula), FIXTURE_GIT],
                 capture_output=True, check=True, timeout=10, text=True,
             ).stdout.strip()
 

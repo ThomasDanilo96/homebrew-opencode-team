@@ -44,8 +44,8 @@ module TeamUpdate
     false
   end
 
-  def self.official_formula_contents(tap, path)
-    git = ["/usr/bin/git", "-C", tap.path.to_s, "-c", "core.fsmonitor=false"]
+  def self.official_formula_contents(tap, path, git_executable: "/usr/bin/git")
+    git = [git_executable, "-C", tap.path.to_s, "-c", "core.fsmonitor=false"]
     changes, stderr, status = Open3.capture3(*git, "status", "--porcelain", "--untracked-files=all")
     return unless status.success? && changes.empty? && stderr.empty?
     official, stderr, status = Open3.capture3(

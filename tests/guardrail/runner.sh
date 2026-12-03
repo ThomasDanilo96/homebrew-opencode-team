@@ -104,10 +104,9 @@ PY
 # Match the formula's declared runtime instead of a stale ambient Node keg.
 TRUSTED_PATH="/opt/homebrew/opt/node@22/bin:/usr/local/opt/node@22/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# Warm Git's xcrun cache with the SDK inherited from the fixture's Python
-# launcher. Warming Git directly can populate a different SDK cache key.
-env -i HOME="$STAGING/home" TMPDIR="$STAGING/tmp" PATH="$TRUSTED_PATH" LANG=C \
-  /usr/bin/python3 -B -c 'import subprocess; subprocess.run(["/usr/bin/git", "--version"], check=True)' >/dev/null
+# Resolve the Apple Git selected by the system shim before entering Seatbelt.
+# The fixture runs that binary directly; xcrun's cache is outside staging.
+FIXTURE_GIT="$(env -i /usr/bin/xcrun --find git)"
 
 RC=0
 
@@ -121,6 +120,7 @@ run_suite() {
     env -i HOME="$STAGING/home" OPENCODE_TEAM_HOME="$STAGING/team" TMPDIR="$STAGING/tmp" \
       TMPPREFIX="$STAGING/zsh/ocgt-" \
       PATH="$TRUSTED_PATH" LANG=C \
+      OPENCODE_TEAM_FIXTURE_GIT="$FIXTURE_GIT" \
       OPENCODE_TEAM_STAGING_ROOT="$STAGING_REAL" \
       OPENCODE_TEAM_OUTSIDE_ROOT="$OUTSIDE_REAL" \
       OPENCODE_TEAM_REAL_HOME="$REAL_HOME" \
