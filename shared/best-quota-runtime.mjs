@@ -87,7 +87,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       if (!estimates.length) return null;
       return Object.fromEntries(Object.keys(prediction.providers.openai.windows).map(window =>
         [window, estimates.some(estimate => Number.isFinite(estimate.windows[window]))
-          ? Math.max(2, prediction.options.safetyMarginPercent, ...estimates.map(estimate => estimate.windows[window] ?? 0))
+          ? Math.max(2, state.policy?.safetyMarginPercent ?? 15, ...estimates.map(estimate => estimate.windows[window] ?? 0))
           : Infinity]));
     }
     if (name === 'unclassified') return {};
@@ -161,6 +161,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
         [provider, heldByWindow(current.leases.filter(lease =>
           reserveRequest || !sessionID || lease.sessionID !== sessionID), provider, prediction)]));
       const openaiSource = current.sources.openai;
+      const costs = new Map();
       const candidates = models.filter(value => inventory.some(m => m.providerID === value.provider
         && m.id === value.model.split('/').slice(1).join('/').split('#')[0] && m.enabled !== false
         && (!(value.model.includes('#') && (reserveRequest || value.model === 'openai/gpt-6.2-sol#high'))
@@ -181,39 +182,41 @@ export async function setupGovernor(ctx, dependencies = {}) {
         // automatic MiMo routing; independent candidates remain eligible.
         .filter(value => classifyActivity({ provider: value.provider, model: value.model.split('#')[0] }) !== 'discovery-mimo'
           || calibration.classes['discovery-mimo'].state !== 'UNKNOWN')
-        .filter(value => !active(current) || fitsObservedRequest(observedRequestCost(value, current, prediction, calibration),
-          prediction.providers[value.provider], reserved[value.provider]));
+        .filter(value => {
+          if (!active(current)) return true;
+          const cost = observedRequestCost(value, current, prediction, calibration);
+          if (!fitsObservedRequest(cost, prediction.providers[value.provider], reserved[value.provider])) return false;
+          costs.set(value.model, cost);
+          return true;
+        });
       const routing = { kind: kinds[agent] ?? 'coding', candidates,
-        forecast: prediction,
+        forecast: prediction, costs,
         preferGoForGeneral: agent === 'general',
+        preferCandidateOrder: agent === 'explore',
         // A new Build execution may have different effort requirements. Provider
         // hysteresis must not pin yesterday's Medium over today's qualified High.
         previous: agent === 'build' ? undefined : current.decisions.findLast(d => d.scope === 'routing' && d.candidate?.agent === agent),
         options: { ...current.policy, reserved } };
-      // Explore tries qualified Go Flash before Sol; keep the older Go backup.
-      // Resumed children have a single pinned candidate and never reroute.
-      if (agent === 'explore' && models.length > 1) {
-        for (const { model } of models) {
-          const next = decideQuota({ ...routing, candidates: candidates.filter(value => value.model === model) });
-          if (!next.blocked) { decision = next; break; }
-        }
-      }
       if (compaction) {
         decision = decideQuota({ ...routing, previous: undefined, candidates: candidates.filter(value => value.model === goCompaction) });
         if (decision.blocked) decision = decideQuota({ ...routing, previous: undefined,
           candidates: candidates.filter(value => value.model === openaiCompaction) });
-      } else if (buildFallback) {
-        decision = decideQuota({ ...routing, candidates: candidates.filter(value => value.provider === 'openai') });
-        if (decision.blocked) decision = decideQuota({ ...routing,
-          candidates: candidates.filter(value => value.provider === 'opencode-go') });
-      } else if (!decision || decision.blocked) decision = decideQuota(routing);
+      } else if (agent === 'build' && reserveRequest) {
+        // Pacing can choose between subscriptions for compatible work, not
+        // demote the requested effort or expand Build's opt-in Go fallback.
+        for (const value of candidates) {
+          decision = decideQuota({ ...routing, candidates: [value] });
+          if (!decision.blocked) break;
+        }
+      }
+      decision ??= decideQuota(routing);
       // Rejoining a child uses its pinned model and reserves capacity, but it
       // is not a new provider choice and must not reset delegation cooldown.
       if (!sessionID || !leaseID || reserveRequest) {
         current.decisions.push({ ...decision, scope: 'routing', enforced: active(current) });
       }
       if (reserveRequest && active(current) && !decision.blocked) {
-        const cost = observedRequestCost(decision.candidate, current, prediction, calibration);
+        const cost = costs.get(decision.candidate.model);
         const envelope = reservationEnvelope(decision, cost, prediction.providers[decision.candidate.provider]);
         const id = randomUUID();
         current.leases.push({ id, provider: decision.candidate.provider, ownerPid: process.pid,
@@ -344,7 +347,9 @@ export async function setupGovernor(ctx, dependencies = {}) {
     const variant = event.model.variant;
     const agent = Object.hasOwn(kinds, event.agent) || ['title', 'summary', 'compaction'].includes(event.agent)
       ? event.agent : undefined;
-    const activityClass = classifyActivity({ provider: event.model.providerID, model, variant });
+    const activity = classifyActivity({ provider: event.model.providerID, model, variant });
+    // Infer newer classes from model/variant so older Governors still read the shared state.
+    const activityClass = ['reasoning-sol-high', 'discovery-qwen-flash'].includes(activity) ? undefined : activity;
     const connection = binding ?? state.sources[event.model.providerID]?.connection;
     const at = new Date().toISOString();
     pinned.set(`${event.sessionID}:${event.kind}`, { model, variant, agent, activityClass, connection, startedAt: Date.now() });
@@ -352,9 +357,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       current.usage.push({ at, provider: event.model.providerID, model,
         ...(agent ? { agent } : {}),
         ...(variant ? { variant } : {}), ...(connection ? { connection } : {}),
-        // Older running instances accept the variant but not the new class enum.
-        // Infer High from its actual model/variant on read, without breaking them.
-        ...(activityClass === 'reasoning-sol-high' ? {} : { activityClass }),
+        ...(activityClass ? { activityClass } : {}),
         kind: kinds[event.agent] ?? 'coding', requests: 1 });
       return current;
     });
@@ -740,7 +743,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
           state.usage.push({ at: new Date(event.created).toISOString(), provider: request.model.split('/')[0], model: request.model,
             ...(request.agent ? { agent: request.agent } : {}),
             ...(request.variant ? { variant: request.variant } : {}), ...(request.connection ? { connection: request.connection } : {}),
-            ...(request.activityClass === 'reasoning-sol-high' ? {} : { activityClass: request.activityClass }),
+            ...(request.activityClass ? { activityClass: request.activityClass } : {}),
             durationMs: event.created - request.startedAt, requests: 0,
             input: tokens.input ?? 0, output: tokens.output ?? 0,
             cacheRead: tokens.cache?.read ?? 0, cacheWrite: tokens.cache?.write ?? 0 });

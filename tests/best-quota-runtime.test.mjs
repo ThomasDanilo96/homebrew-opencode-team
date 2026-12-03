@@ -365,6 +365,9 @@ test('uncalibrated MiMo is excluded from automatic delegation without blocking q
   await f.hooks['model.request']({ sessionID: 'parallel-child', agent: 'explore', kind: 'primary',
     model: { providerID: 'opencode-go', id: 'qwen3.8-flash', variant: 'default' } });
   assert.ok(readQuotaState(f.file).leases.some(l => l.scope === 'admission' && l.provider === 'opencode-go'));
+  const flashUsage = readQuotaState(f.file).usage.findLast(u => u.model === 'opencode-go/qwen3.8-flash');
+  assert.ok(flashUsage);
+  assert.equal(flashUsage.activityClass, undefined, 'older Governors must still read Flash usage');
   await f.tools['execute.after'](parallel);
   const model = { providerID: 'openai', id: 'gpt-6.2-sol', variant: 'low' };
   const request = { sessionID: 'child', agent: 'explore', kind: 'primary', model };
@@ -378,8 +381,8 @@ test('uncalibrated MiMo is excluded from automatic delegation without blocking q
   await f.tools['execute.after'](resume);
   await f.tools['execute.before']({ tool: 'subagent', id: 'coding', sessionID: 'parent', input: { agent: 'general' } });
   await updateQuotaState(f.file, state => {
+    state.policy.cooldownMs = 0;
     const [go] = state.snapshots;
-    for (const window of Object.values(go.windows)) window.used = 95;
     const at = Date.parse(go.at);
     state.snapshots.push({ ...structuredClone(go), at: new Date(at - 60000).toISOString() });
     state.usage.push({ at: new Date(at - 1000).toISOString(), provider: go.provider,
@@ -387,9 +390,19 @@ test('uncalibrated MiMo is excluded from automatic delegation without blocking q
     state.usage.push({ ...state.usage.at(-1), at: go.at, requests: 0, durationMs: 1000 });
     return state;
   });
+  const calibrated = { ...event, input: { agent: 'explore' } };
+  await f.tools['execute.before'](calibrated);
+  assert.equal(calibrated.input.model, 'opencode-go/mimo-v2.6-flash');
+  await f.tools['execute.after'](calibrated);
+  await updateQuotaState(f.file, state => {
+    for (const snapshot of state.snapshots.filter(s => s.provider === 'opencode-go')) {
+      snapshot.windows.monthly.used = 95;
+    }
+    return state;
+  });
   const critical = { ...event, input: { agent: 'explore' } };
   await f.tools['execute.before'](critical);
-  assert.equal(critical.input.model, 'opencode-go/mimo-v2.6-flash');
+  assert.equal(critical.input.model, 'openai/gpt-6.2-sol#low');
   await f.tools['execute.after'](critical);
   await updateQuotaState(f.file, state => {
     for (const snapshot of state.snapshots) {

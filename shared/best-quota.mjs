@@ -13,6 +13,7 @@ const STATES = ['NORMAL', 'CAUTION', 'CRITICAL', 'EXHAUSTED', 'UNKNOWN'];
 const CAUTION_USED_PERCENT = 80;
 const ACTIVITY_PROVIDERS = {
   'discovery-mimo': 'opencode-go',
+  'discovery-qwen-flash': 'opencode-go',
   'coding-qwen': 'opencode-go',
   'visual-glm': 'opencode-go',
   'coordination-sol-low': 'openai',
@@ -149,16 +150,26 @@ function cleanSnapshot(value) {
 function quotaOptions(options) {
   return {
     staleAfterMs: number(options.staleAfterMs ?? 15 * 60000, 'staleAfterMs', 0),
-    safetyMarginPercent: number(options.safetyMarginPercent ?? 15, 'safetyMarginPercent', 0, 99),
+    safetyMarginPercent: number(options.safetyMarginPercent ?? 10, 'safetyMarginPercent', 0, 99),
     smoothingMs: number(options.smoothingMs ?? 6 * HOUR, 'smoothingMs', 1),
   };
 }
 
-function estimateWindow(name, latest, samples, now, options) {
+function sameWindowCycle(before, after, snapshot) {
+  if (!before || !after || before.limitWindowSeconds !== after.limitWindowSeconds) return false;
+  if (before.resetAt === after.resetAt) return true;
+  // OpenAI's second-resolution timestamps can alternate by one second within
+  // a live cycle. Never bridge that tolerance across the earlier renewal.
+  if (snapshot.provider !== 'openai' || snapshot.source !== 'LIVE' || !after.limitWindowSeconds) return false;
+  const first = Date.parse(before.resetAt), second = Date.parse(after.resetAt);
+  return Math.abs(first - second) <= 1000 && Date.parse(snapshot.at) < Math.min(first, second);
+}
+
+function estimateWindow(name, latest, samples, now, options, reservePercent) {
   const value = latest.windows[name];
   const reset = timestamp(value.resetAt);
   const ageMs = now - timestamp(latest.at);
-  const usable = Math.max(0, 100 - value.used - options.safetyMarginPercent);
+  const usable = Math.max(0, 100 - value.used - reservePercent);
   const timeRemainingMs = Math.max(0, reset - now);
   const sustainablePerHour = timeRemainingMs > 0 ? usable / (timeRemainingMs / HOUR) : null;
   const anomalies = [];
@@ -170,7 +181,7 @@ function estimateWindow(name, latest, samples, now, options) {
   for (let i = samples.length - 1; i >= 0; i--) {
     const sample = samples[i];
     if (timestamp(sample.at) > timestamp(latest.at)) continue;
-    if (sample.connection !== latest.connection || !sample.windows[name] || sample.windows[name].resetAt !== value.resetAt) break;
+    if (sample.connection !== latest.connection || !sameWindowCycle(sample.windows[name], value, latest)) break;
     cycle.unshift(sample);
   }
   let weightedDelta = 0, weightedHours = 0;
@@ -195,7 +206,7 @@ function estimateWindow(name, latest, samples, now, options) {
   else if (usable <= 0 || value.used >= 95 || (observedPerHour !== null && observedPerHour > sustainablePerHour)) state = 'CRITICAL';
   else if (value.used >= CAUTION_USED_PERCENT || (observedPerHour !== null && observedPerHour > sustainablePerHour * 0.8)) state = 'CAUTION';
   if (freshness !== 'FRESH' || reset <= now || anomalies.includes('unexpected-decrease')) state = 'UNKNOWN';
-  return { state, used: value.used, remaining, resetAt: value.resetAt, timeRemainingMs,
+  return { state, used: value.used, remaining, resetAt: value.resetAt, timeRemainingMs, reservePercent,
     ...(value.limitWindowSeconds === undefined ? {} : { limitWindowSeconds: value.limitWindowSeconds }),
     observedPerHour, sustainablePerHour, sustainablePerDay: sustainablePerHour === null ? null : sustainablePerHour * 24,
     exhaustsAt, source: latest.source, projectionSource: 'ESTIMATE', sampleCount: cycle.length,
@@ -225,7 +236,11 @@ export function forecast(history, now = Date.now(), options = {}) {
         source: 'UNKNOWN', freshness: 'MISSING', anomalies: [...new Set([...anomalies, 'missing-snapshot'])] };
       continue;
     }
-    const windows = Object.fromEntries(Object.keys(latest.windows).sort().map(name => [name, estimateWindow(name, latest, samples, now, settings)]));
+    const longest = Math.max(...Object.values(latest.windows).map(window => window.limitWindowSeconds ?? 0));
+    const windows = Object.fromEntries(Object.keys(latest.windows).sort().map(name => {
+      const reserve = provider === 'opencode-go' ? name === 'monthly' : latest.windows[name].limitWindowSeconds === longest;
+      return [name, estimateWindow(name, latest, samples, now, settings, reserve ? settings.safetyMarginPercent : 0)];
+    }));
     const entries = Object.entries(windows);
     // UNKNOWN dominates: one unobserved constraint is enough to prevent safe admission.
     const pressure = window => window.observedPerHour > 0 && window.sustainablePerHour > 0
@@ -250,6 +265,7 @@ export function classifyActivity(usage) {
   let result = 'unclassified';
   if (usage.provider === 'opencode-go') {
     if (/^opencode-go\/mimo(?:[-.0-9]|$)/i.test(usage.model ?? '')) result = 'discovery-mimo';
+    else if (usage.model === 'opencode-go/qwen3.8-flash') result = 'discovery-qwen-flash';
     else if (/^opencode-go\/qwen(?:[-.0-9]|$)/i.test(usage.model ?? '')) result = 'coding-qwen';
     else if (/^opencode-go\/glm(?:[-.0-9]|$)/i.test(usage.model ?? '')) result = 'visual-glm';
   } else if (usage.provider === 'openai' && /^openai\/gpt-6\.[12]-sol$/.test(usage.model)) {
@@ -259,7 +275,8 @@ export function classifyActivity(usage) {
     else if (usage.variant === 'medium') result = 'analysis-review-sol-medium';
     else if (usage.variant === 'high' && usage.model === 'openai/gpt-6.2-sol') result = 'reasoning-sol-high';
   }
-  return usage.activityClass === undefined || usage.activityClass === result ? result : 'unclassified';
+  const legacyFlash = result === 'discovery-qwen-flash' && usage.activityClass === 'coding-qwen';
+  return usage.activityClass === undefined || usage.activityClass === result || legacyFlash ? result : 'unclassified';
 }
 
 export function calibrateQuota(state, now = Date.now()) {
@@ -349,8 +366,8 @@ export function calibrateQuota(state, now = Date.now()) {
       for (const name of names) {
         const previous = before.windows[name], current = after.windows[name];
         if (!previous || !current) { excluded.missingWindows++; continue; }
-        if (previous.resetAt !== current.resetAt || current.resetAt !== latest.windows[name]?.resetAt
-            || previous.limitWindowSeconds !== current.limitWindowSeconds) { excluded.resetChanges++; continue; }
+        if (!sameWindowCycle(previous, current, after)
+            || !sameWindowCycle(current, latest.windows[name], latest)) { excluded.resetChanges++; continue; }
         if (timestamp(current.resetAt) <= end) { excluded.expiredResets++; continue; }
         const delta = current.used - previous.used;
         if (delta < 0) { excluded.decreases++; anomalies.add('unexpected-decrease'); continue; }
@@ -448,7 +465,8 @@ export function reservedPercent(leases, provider, window) {
     total + (lease.provider === provider ? lease.percentByWindow?.[window] ?? lease.percent ?? 0 : 0), 0);
 }
 
-export function decideQuota({ kind, candidates, forecast: prediction, previous, now = Date.now(), options = {}, preferGoForGeneral = false }) {
+export function decideQuota({ kind, candidates, forecast: prediction, previous, now = Date.now(), options = {},
+  costs, preferGoForGeneral = false, preferCandidateOrder = false }) {
   number(now, 'now');
   const at = iso(now);
   const block = reason => ({ blocked: true, reason, candidate: null, kind, at, switchedAt: previous?.switchedAt ?? null, estimatedTaskPercent: null });
@@ -456,7 +474,6 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
   const cooldownMs = number(options.cooldownMs ?? 5 * 60000, 'cooldownMs');
   const hysteresisPercent = number(options.hysteresisPercent ?? 5, 'hysteresisPercent', 0, 100);
   const staleAfterMs = number(options.staleAfterMs ?? prediction?.options?.staleAfterMs ?? 15 * 60000, 'staleAfterMs');
-  const safetyMarginPercent = number(options.safetyMarginPercent ?? prediction?.options?.safetyMarginPercent ?? 15, 'safetyMarginPercent', 0, 99);
   // Percent points already committed by other instances' in-flight work. The
   // shared state file is the only place these are counted, so parallel BEST
   // terminals cannot each spend the same remaining headroom.
@@ -467,6 +484,7 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
   };
   const estimates = cleanExpectedEstimates(options.expectedPercentByKind);
   const estimate = candidate => estimates?.[kind]?.[candidate.provider] ?? null;
+  const cost = (candidate, window) => Math.max(estimate(candidate) ?? 0, costs?.get(candidate.model)?.[window] ?? 0);
   const eligible = candidates.filter(safeCandidate).filter(candidate =>
     (!HIGH_RISK.includes(kind) || candidate.provider === 'openai')
     // Preserve BEST's visual quality floor; another GLM generation is not an automatic fallback.
@@ -486,59 +504,45 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
       return Object.entries(provider.windows).every(([key, window]) => !['EXHAUSTED', 'UNKNOWN'].includes(window.state)
         && window.freshness === 'FRESH' && timestamp(window.resetAt) > now && finite(window.used) && finite(window.remaining)
         && window.remaining - reserved(candidate.provider, key) > 0
-        && window.remaining - reserved(candidate.provider, key) >= (estimate(candidate) ?? 0));
+        && window.remaining - reserved(candidate.provider, key) >= cost(candidate, key));
     } catch { return false; }
   };
   const available = eligible.filter(admission);
   if (!available.length) return block('quota-unavailable');
-  const budget = candidate => Math.min(...Object.entries(prediction.providers[candidate.provider].windows)
-    .map(([key, window]) => Math.max(0, window.remaining - safetyMarginPercent - reserved(candidate.provider, key))));
-  const score = candidate => Math.min(...Object.entries(prediction.providers[candidate.provider].windows).map(([key, window]) => {
-    const headroom = Math.max(0, window.remaining - safetyMarginPercent - reserved(candidate.provider, key));
-    if (window.observedPerHour > 0 && window.sustainablePerHour > 0) {
-      const pacingHeadroom = Math.max(0, 100 * (1 - window.observedPerHour / window.sustainablePerHour));
-      return Math.min(headroom, pacingHeadroom);
-    }
-    return headroom;
-  }));
-  // When pacing headroom is 0 for every provider (both under pressure), the
-  // tie break goes to the provider with the most real remaining budget, so
-  // regulation keeps routing instead of stalling; stable order is the last tie.
-  // A monthly pace warning alone need not spill General onto a more pressured
-  // Sol account. Keep the Go reserve and require both shorter windows to be healthy.
-  const isPreferredLane = candidate => preferGoForGeneral && kind === 'coding'
-    && candidate?.agent === 'general' && candidate.provider === 'opencode-go';
-  const go = available.find(isPreferredLane);
-  const goQuota = prediction?.providers?.['opencode-go'];
-  const solQuota = prediction?.providers?.openai;
-  const monthlyPaceOnly = goQuota?.source === 'LIVE' && solQuota?.source === 'LIVE'
-    && goQuota.state === 'CAUTION' && goQuota.limitingWindow === 'monthly'
-    && goQuota.windows.monthly?.used < CAUTION_USED_PERCENT
-    && goQuota.windows.rolling?.state === 'NORMAL' && goQuota.windows.weekly?.state === 'NORMAL'
-    && solQuota.state === 'CRITICAL';
-  const healthyGo = go && (goQuota.state === 'NORMAL' || monthlyPaceOnly) && score(go) > 0;
-  const preferred = candidate => go !== undefined && (healthyGo ? candidate === go
-    : candidate.agent === 'general' && candidate.provider === 'openai');
-  const ordered = available.map((candidate, index) => ({ candidate, index, score: score(candidate), budget: budget(candidate) }))
-    .sort((a, b) => Number(preferred(b.candidate)) - Number(preferred(a.candidate))
-      || b.score - a.score || b.budget - a.budget || a.index - b.index);
-  let selected = ordered[0].candidate;
+  // Compare the projected surplus (or deficit) after this request at every
+  // renewal. Taking the tightest window avoids adding overlapping allowances.
+  const choices = preferCandidateOrder ? available.filter((candidate, index) =>
+    available.findIndex(value => value.provider === candidate.provider) === index) : available;
+  const ranked = choices.map(candidate => {
+    const windows = prediction.providers[candidate.provider].windows;
+    const score = Math.min(...Object.entries(windows).map(([key, window]) =>
+      window.remaining - window.reservePercent - reserved(candidate.provider, key) - cost(candidate, key)
+      - (window.observedPerHour ?? 0) * window.timeRemainingMs / HOUR));
+    return { candidate, score };
+  });
+  const preferred = ranked.find(({ candidate, score }) => score > 0 && (preferCandidateOrder
+    || (preferGoForGeneral && kind === 'coding' && candidate.agent === 'general'
+      && candidate.provider === 'opencode-go' && prediction.providers[candidate.provider].state === 'NORMAL')));
+  let selected = preferred ?? ranked.reduce((best, entry) => entry.score > best.score ? entry : best);
   let reason = HIGH_RISK.includes(kind) ? 'high-risk-forces-openai' : kind === 'visual' ? 'visual-go-glm' : 'quota-headroom';
-  const incumbent = available.find(candidate => candidate.provider === previous?.candidate?.provider && candidate.model === previous?.candidate?.model
+  const incumbent = ranked.find(({ candidate }) => candidate.provider === previous?.candidate?.provider && candidate.model === previous?.candidate?.model
     && candidate.agent === previous?.candidate?.agent);
   let priorSwitch = null;
   try { if (previous?.switchedAt) priorSwitch = timestamp(previous.switchedAt); } catch { /* Invalid prior state cannot pin a route. */ }
-  const goUnderPressure = incumbent && incumbent === go && !healthyGo;
-  if (incumbent && selected !== incumbent && priorSwitch !== null && priorSwitch <= now && !goUnderPressure
+  const gain = selected.score - (incumbent?.score ?? selected.score);
+  const relievePressure = incumbent?.score <= 0 && gain >= hysteresisPercent;
+  if (incumbent && selected.candidate.provider !== incumbent.candidate.provider
+      && priorSwitch !== null && priorSwitch <= now && !relievePressure
       && (now - priorSwitch < cooldownMs
-        || (preferred(selected) === preferred(incumbent) && score(selected) - score(incumbent) < hysteresisPercent))) {
+        || (selected !== preferred && gain < hysteresisPercent))) {
     selected = incumbent;
     reason = 'quota-hysteresis';
   }
-  const unchanged = selected.provider === previous?.candidate?.provider && selected.model === previous?.candidate?.model
-    && selected.agent === previous?.candidate?.agent;
-  return { blocked: false, reason, candidate: selected, kind, at, switchedAt: unchanged && priorSwitch !== null ? iso(priorSwitch) : at,
-    estimatedTaskPercent: estimate(selected) };
+  const { candidate } = selected;
+  const unchanged = candidate.provider === previous?.candidate?.provider && candidate.model === previous?.candidate?.model
+    && candidate.agent === previous?.candidate?.agent;
+  return { blocked: false, reason, candidate, kind, at, switchedAt: unchanged && priorSwitch !== null ? iso(priorSwitch) : at,
+    estimatedTaskPercent: estimate(candidate) };
 }
 
 // Reject symlinks in *every* existing path component, not just the final file.

@@ -307,7 +307,7 @@ test('native V2 quota gates existing sessions and native children before local t
     'rejected background must not create a child');
   assert.equal((readQuotaState(file).leases ?? []).length, 0, 'foreground and request lifecycle release every reservation');
   t.diagnostic(`PASS: new active chat at 46% weekly / 5% monthly admits first request; ${asyncChildren ? 'native background delegation completes' : 'explicit background denial recovers through native foreground delegation'}`);
-  // Restore the original scripted routing probes.
+  // Explore may use Sol Low while Go's monthly allowance is in its reserve.
   let finishExplore;
   const exploreHeld = new Promise(resolve => { finishExplore = resolve; });
   let exploreResultReceived = false;
@@ -342,11 +342,12 @@ test('native V2 quota gates existing sessions and native children before local t
   if (asyncChildren) assert.ok(exploreResultReceived, JSON.stringify(recentRequests));
   const exploreChild = (await api('GET', '/api/session?limit=20')).data.find(s => s.parentID === exploreParent.id);
   assert.equal(exploreChild?.agent, 'explore');
-  assert.equal(exploreChild.model.providerID, 'opencode-go');
-  assert.equal(exploreChild.model.id, 'qwen3.8-flash');
+  assert.equal(exploreChild.model.providerID, 'openai');
+  assert.equal(exploreChild.model.id, 'gpt-6.2-sol');
+  assert.equal(exploreChild.model.variant, 'low');
   assert.deepEqual(models.slice(beforeExplore), asyncChildren
-    ? ['gpt-6.1-sol', 'gpt-6.1-sol', 'qwen3.8-flash', 'gpt-6.1-sol']
-    : ['gpt-6.1-sol', 'qwen3.8-flash', 'gpt-6.1-sol']);
+    ? ['gpt-6.1-sol', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-sol']
+    : ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-sol']);
 
   if (asyncChildren) {
     const { data: goal } = await api('POST', '/api/session', { title: 'BEST goal probe', location: { directory: dir } });

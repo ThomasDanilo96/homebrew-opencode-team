@@ -57,6 +57,27 @@ test('66 percent monthly remainder projected to November 15 shifts compatible wo
   assert.equal(decideQuota({ kind: 'coding', candidates, forecast: prediction, now: NOW }).candidate.provider, 'openai');
 });
 
+test('pacing distinguishes deficits in either direction when both subscriptions are under pressure', () => {
+  const renewal = { monthly: NOW + 27 * 24 * HOUR };
+  const current = [go({ rolling: 9, weekly: 18, monthly: 9 }, NOW, renewal), openai({ rolling: 8, weekly: 24 })];
+  const choose = (goBefore, openaiBefore) => route([
+    go({ rolling: 9, weekly: 18, monthly: goBefore }, NOW - HOUR, renewal),
+    openai({ rolling: 8, weekly: openaiBefore }, NOW - HOUR),
+    ...current,
+  ]).candidate.provider;
+  assert.equal(choose(8, 22), 'openai');
+  assert.equal(choose(8.8, 17), 'opencode-go');
+});
+
+test('pacing uses account percentages, not a Go tier multiplier, and discounts concurrent reservations', () => {
+  const goBase = go({ rolling: 7, weekly: 35, monthly: 40 });
+  const goPlus = go({ rolling: 2, weekly: 9, monthly: 10 });
+  const sol = openai(30);
+  assert.equal(route([goBase, sol]).candidate.provider, 'openai');
+  assert.equal(route([goPlus, sol]).candidate.provider, 'opencode-go');
+  assert.equal(route([goPlus, sol], { options: { reserved: { 'opencode-go': { monthly: 30 } } } }).candidate.provider, 'openai');
+});
+
 test('General keeps usable Go headroom when only monthly pace is caution and OpenAI is critical', () => {
   const resets = { monthly: NOW + 660 * HOUR };
   const present = go({ rolling: 0, weekly: 5, monthly: 2 }, NOW, resets);
@@ -71,7 +92,8 @@ test('General keeps usable Go headroom when only monthly pace is caution and Ope
     kind, candidates: general, forecast: p, options, now: NOW, preferGoForGeneral: true,
   }).candidate.provider;
   assert.equal(select(prediction), 'opencode-go');
-  assert.equal(select(prediction, { reserved: { 'opencode-go': { rolling: 86 } } }), 'openai');
+  assert.equal(select(prediction, { reserved: { 'opencode-go': { rolling: 86 } } }), 'opencode-go');
+  assert.equal(select(prediction, { reserved: { 'opencode-go': { rolling: 100 } } }), 'openai');
   assert.equal(select(prediction, undefined, 'review'), 'openai');
   assert.equal(select(predict(10)), 'openai');
 });
@@ -232,9 +254,10 @@ test('same-cycle rates expose sustainable budgets, spikes and independent reset 
   assert.equal(window.observedPerHour, 20);
   assert.equal(window.remaining, 70);
   assert.equal(window.timeRemainingMs, 4 * HOUR);
-  // 15% safety margin: usable = 100 - 30 used - 15 margin = 55 over 4h.
-  assert.equal(window.sustainablePerHour, 55 / 4);
-  assert.equal(window.sustainablePerDay, 55 * 6);
+  assert.equal(window.reservePercent, 0);
+  assert.equal(window.sustainablePerHour, 70 / 4);
+  assert.equal(window.sustainablePerDay, 70 * 6);
+  assert.equal(f.providers['opencode-go'].windows.monthly.reservePercent, 10);
   assert.equal(window.exhaustsAt, iso(NOW + 70 / 20 * HOUR));
   assert.equal(window.state, 'CRITICAL');
   // Pacing pressure ranks providers; it does not stop work that still fits
@@ -244,6 +267,17 @@ test('same-cycle rates expose sustainable budgets, spikes and independent reset 
   assert.equal(forecast([previous, reset], NOW).providers['opencode-go'].windows.rolling.observedPerHour, null);
   const custom = forecast([go(90)], NOW, { safetyMarginPercent: 15 });
   assert.equal(custom.providers['opencode-go'].state, 'CRITICAL');
+});
+
+test('one-second OpenAI reset jitter retains observed pace without joining a real renewal', () => {
+  const previous = openai(20, NOW - HOUR);
+  const next = openai(24);
+  next.windows.weekly.resetAt = iso(Date.parse(previous.windows.weekly.resetAt) + 1000);
+  const history = [previous, next];
+  assert.equal(forecast(history, NOW).providers.openai.windows.weekly.observedPerHour, 4);
+  const renewed = openai(0);
+  renewed.windows.weekly.resetAt = iso(Date.parse(next.windows.weekly.resetAt) + 168 * HOUR);
+  assert.equal(forecast([previous, renewed], NOW).providers.openai.windows.weekly.observedPerHour, null);
 });
 
 test('rolling smoothing retains bursts despite releases and is deterministic in input order', () => {
@@ -257,9 +291,8 @@ test('rolling smoothing retains bursts despite releases and is deterministic in 
 });
 
 test('routing considers sustainable pace, not only nominal remaining percentage', () => {
-  // Previous rolling 5 → observed 15/h, which sits inside (13, 16.25] with the
-  // 15% margin: CAUTION on pace while nominal remaining is still 80%.
-  const history = [go({ rolling: 5, weekly: 20, monthly: 20 }, NOW - HOUR), go(20), openai(30)];
+  // Observed 17/h is above 80% of sustainable 20/h, with 80% still available.
+  const history = [go({ rolling: 3, weekly: 20, monthly: 20 }, NOW - HOUR), go(20), openai(30)];
   assert.equal(forecast(history, NOW).providers['opencode-go'].state, 'CAUTION');
   assert.equal(route(history).candidate.provider, 'openai');
 });
@@ -291,13 +324,13 @@ test('hysteresis respects cooldown but never keeps an exhausted provider', () =>
   assert.equal(route([go(), openai()], { kind: 'nonexistent' }).blocked, true);
 });
 
-test('explicit task estimates must fit every residual budget', () => {
+test('explicit task estimates rank feasible routes and must fit every residual budget', () => {
   assert.equal(route([go(), openai()]).estimatedTaskPercent, null);
   const options = { expectedPercentByKind: { coding: { 'opencode-go': 76, openai: 10 } } };
   const selected = route([go(), openai()], { options });
-  // Both budgets fit their estimates; the stable tie keeps the first candidate.
-  assert.equal(selected.candidate.provider, 'opencode-go');
-  assert.equal(selected.estimatedTaskPercent, 76);
+  // Both budgets fit, but the OpenAI request consumes much less of its allowance.
+  assert.equal(selected.candidate.provider, 'openai');
+  assert.equal(selected.estimatedTaskPercent, 10);
   // Estimates gate admission against the real remaining budget, without the
   // routing-only safety margin: 76 fits an 80 percent residual on both.
   assert.equal(route([go(), openai()], { options: { expectedPercentByKind: { coding: { 'opencode-go': 76, openai: 76 } } } }).blocked, false);
