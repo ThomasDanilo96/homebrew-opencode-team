@@ -15,7 +15,13 @@ RUNTIME_TARGETS = {
   "linux-x64-baseline" => %w[linux intel],
 }.freeze
 
-def runtime_resources(version, lock, local_directory)
+def runtime_version(metadata)
+  version = metadata ? JSON.parse(metadata).fetch("version") : "2.3.2"
+  abort "invalid upstream runtime version" unless /\A2\.\d+\.\d+\z/.match?(version)
+  version
+end
+
+def runtime_resources(version, lock, local_directory, upstream_version)
   abort "Session Guard runtime requires v0.3.13 or later" if Gem::Version.new(version) < Gem::Version.new("0.3.13")
   targets = lock.keys
   abort "invalid runtime target set" unless targets.any? && (targets - RUNTIME_TARGETS.keys).empty?
@@ -26,7 +32,7 @@ def runtime_resources(version, lock, local_directory)
     os, arch = RUNTIME_TARGETS.fetch(target)
     digest, size = lock.fetch(target).values_at("sha256", "bytes")
     abort "invalid runtime asset lock: #{target}" unless /\A[0-9a-f]{64}\z/.match?(digest) && size.is_a?(Integer) && size.positive?
-    filename = "opencode-team-runtime-2.3.2-#{target}.tar.gz"
+    filename = "opencode-team-runtime-#{upstream_version}-#{target}.tar.gz"
     url = "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v#{version}/#{filename}"
     if local_directory
       file = File.join(File.realpath(local_directory), filename)
@@ -47,7 +53,7 @@ def runtime_resources(version, lock, local_directory)
              .map { |os, blocks| "on_#{os} do\n#{blocks.join("\n")}end\n" }.join("\n")
 end
 
-def render_formula(source, class_name, version, url, sha256, runtime: nil)
+def render_formula(source, class_name, version, url, sha256, runtime: nil, upstream_version: nil)
   abort "invalid Formula class name" unless class_name.match?(/\A[A-Z][A-Za-z0-9]*\z/)
   abort "invalid stable version" unless version.match?(/\A\d+\.\d+\.\d+\z/)
   abort "invalid SHA-256" unless sha256.match?(/\A[0-9a-f]{64}\z/)
@@ -88,9 +94,10 @@ def render_formula(source, class_name, version, url, sha256, runtime: nil)
         (config/"v2").mkpath
         (config/"opencode.jsonc").write("{}\n")
         (config/"v2/AGENTS.md").write("# Isolated Homebrew test\n")
-        assert_equal "opencode v2.3.2", shell_output("#{bin}/opencode-team #{profile} --version").strip
+      assert_equal "opencode v@UPSTREAM_VERSION@", shell_output("#{bin}/opencode-team #{profile} --version").strip
       end
     RUBY
+    test_runtime.sub!("@UPSTREAM_VERSION@", upstream_version)
     marked = ->(code, indent) {
       indented = code.lines.map { |line| line == "\n" ? line : "#{indent}#{line}" }.join
       "#{indent}# BEGIN TEAM RUNTIME\n#{indented}#{indent}# END TEAM RUNTIME\n"
@@ -210,10 +217,11 @@ def verify_handoff(bundle, commit, sha, source = nil)
     lock = File.join(bundle, "runtime-lock.json")
     abort "RUNTIME_LOCK_MISMATCH" if File.symlink?(lock) || !File.file?(lock) ||
       Digest::SHA256.file(lock).hexdigest != info.fetch("runtime_lock_sha256")
-    resources = runtime_resources(version, JSON.parse(File.read(lock)), assets)
+    upstream = runtime_version(files[".github/runtime-source.json"])
+    resources = runtime_resources(version, JSON.parse(File.read(lock)), assets, upstream)
   end
   expected = render_formula(files.fetch("Formula/opencode-team.rb"), "OpencodeTeamStaging",
-    version, "file://#{archive}", sha, runtime: resources)
+    version, "file://#{archive}", sha, runtime: resources, upstream_version: upstream)
   abort "FORMULA_ARTIFACT_MISMATCH" unless File.read(File.join(bundle, "opencode-team-staging.rb")) == expected
   verifier_sha = Digest::SHA256.hexdigest(files.fetch(".github/scripts/render-staging-formula.rb"))
   abort "OPERATIONS_MISMATCH" unless File.read(File.join(bundle, "OPERATIONS.md")) == operations(bundle, info.fetch("source"), commit, sha, verifier_sha)
@@ -243,11 +251,13 @@ if ARGV.first == "--handoff" && [5, 6].include?(ARGV.length)
     assets = File.realpath(assets)
     lock = File.join(bundle, "runtime-lock.json")
     FileUtils.copy_file(File.join(assets, "runtime-lock.json"), lock)
-    resources = runtime_resources(version, JSON.parse(File.read(lock)), assets)
+    upstream = runtime_version(files[".github/runtime-source.json"])
+    resources = runtime_resources(version, JSON.parse(File.read(lock)), assets, upstream)
     manifest.merge!(runtime_assets: assets, runtime_lock_sha256: Digest::SHA256.file(lock).hexdigest)
   end
   File.write(File.join(bundle, "opencode-team-staging.rb"),
-    render_formula(files.fetch("Formula/opencode-team.rb"), "OpencodeTeamStaging", version, "file://#{target}", sha, runtime: resources))
+    render_formula(files.fetch("Formula/opencode-team.rb"), "OpencodeTeamStaging", version, "file://#{target}", sha,
+      runtime: resources, upstream_version: upstream))
   verifier_sha = Digest::SHA256.hexdigest(files.fetch(".github/scripts/render-staging-formula.rb"))
   File.write(File.join(bundle, "OPERATIONS.md"), operations(bundle, source, commit, sha, verifier_sha))
   File.binwrite(File.join(bundle, "verify-release.rb"), files.fetch(".github/scripts/render-staging-formula.rb"))
@@ -259,8 +269,10 @@ elsif ARGV.first == "--verify" && [4, 5].include?(ARGV.length)
 elsif ARGV.first == "--runtime" && [8, 9].include?(ARGV.length)
   _, source_path, output_path, class_name, version, url, sha256, lock, directory = ARGV
   source = File.read(source_path)
-  resources = runtime_resources(version, JSON.parse(File.read(lock)), directory)
-  File.write(output_path, render_formula(source, class_name, version, url, sha256, runtime: resources))
+  metadata = File.expand_path("../runtime-source.json", __dir__)
+  upstream = runtime_version(File.file?(metadata) ? File.read(metadata) : nil)
+  resources = runtime_resources(version, JSON.parse(File.read(lock)), directory, upstream)
+  File.write(output_path, render_formula(source, class_name, version, url, sha256, runtime: resources, upstream_version: upstream))
 elsif ARGV.length == 6
   source_path, output_path, class_name, version, url, sha256 = ARGV
   File.write(output_path, render_formula(File.read(source_path), class_name, version, url, sha256))

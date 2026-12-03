@@ -120,6 +120,184 @@ def legacy_logical_checksum(connection, deadline=None):
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_automatic_update_requires_explicit_opt_in_and_skips_dry_run(self):
+        self.state.mkdir(parents=True, mode=0o700)
+        with mock.patch.object(maintenance, "run_command") as run:
+            self.assertEqual(maintenance.automatic_update(self.team / "data", self.state,
+                                                         ROOT / "shared/maintenance.py", False)["status"], "disabled")
+            self.assertEqual(maintenance.automatic_update(self.team / "data", self.state,
+                                                         ROOT / "shared/maintenance.py", True)["status"], "dry-run")
+            run.assert_not_called()
+
+    def test_update_activity_rejects_queues_and_jobs_in_both_profiles(self):
+        for profile in maintenance.PROFILES:
+            database = self.team / "data" / profile / "data/opencode/opencode.db"
+            database.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.closing(sqlite3.connect(database)) as db:
+                db.executescript("""
+                    CREATE TABLE session_v2 (time_compacting INTEGER, time_suspended INTEGER);
+                    CREATE TABLE session_inbox (session_id TEXT);
+                    CREATE TABLE job (status TEXT);
+                    CREATE TABLE automation (status TEXT);
+                """)
+                for sql, reason in (
+                    ("INSERT INTO session_inbox VALUES ('queued')", "queued-work"),
+                    ("INSERT INTO job VALUES ('running')", "unfinished-job"),
+                    ("INSERT INTO job VALUES ('unknown')", "unfinished-job"),
+                    ("INSERT INTO automation VALUES ('active')", "scheduled-work"),
+                ):
+                    with self.subTest(profile=profile, reason=reason):
+                        db.execute(sql)
+                        db.commit()
+                        self.assertEqual(maintenance.database_update_blocker(database), reason)
+                        for table in ("session_inbox", "job", "automation"):
+                            db.execute(f"DELETE FROM {table}")
+                        db.commit()
+                db.execute("INSERT INTO job VALUES ('completed')")
+                db.commit()
+                self.assertIsNone(maintenance.database_update_blocker(database))
+
+    def test_update_activity_never_stops_a_running_service(self):
+        registration = self.state.parent / "free/opencode/service-local.json"
+        registration.parent.mkdir(parents=True)
+        registration.write_text("unread registration data")
+        with mock.patch.object(maintenance, "run_command") as run:
+            self.assertEqual(maintenance.update_activity(self.team / "data", self.state),
+                             {"status": "deferred", "reason": "service-not-stopped", "profile": "free"})
+            run.assert_not_called()
+
+    def test_update_cutover_shares_setup_lock_and_requires_launcher_protocol(self):
+        config = self.root / "config"
+        config.mkdir()
+        marker = config / ".setup-lock"
+        readers = config / ".launch-leases-v1"
+        with maintenance.update_launch_gate(config) as blocker:
+            self.assertEqual(blocker, "launch-gate-unavailable")
+        readers.mkdir(mode=0o700)
+        reader = readers / "existing-launch"
+        reader.touch()
+        with maintenance.update_launch_gate(config) as blocker:
+            self.assertEqual(blocker, "profile-launch-in-progress")
+        self.assertFalse(marker.exists())
+        reader.unlink()
+        with maintenance.update_launch_gate(config) as blocker:
+            self.assertIsNone(blocker)
+            self.assertTrue(marker.exists())
+            with maintenance.update_launch_gate(config) as concurrent:
+                self.assertEqual(concurrent, "profile-setup-in-progress")
+            self.assertTrue(marker.exists())
+        self.assertFalse(marker.exists())
+
+    def test_scheduled_upgrade_holds_launch_gate_through_homebrew(self):
+        state = self.home / ".local/state/opencode-team/maintenance"
+        state.mkdir(parents=True, mode=0o700)
+        preference = state.parent / "update.json"
+        preference.touch(mode=0o600)
+        preference.write_text('{"enabled":true}')
+        config = self.home / ".config/opencode-team"
+        readers = config / ".launch-leases-v1"
+        readers.mkdir(parents=True, mode=0o700)
+        prefix = self.root / "brew-prefix"
+        brew = prefix / "bin/brew"
+        brew.parent.mkdir(parents=True)
+        brew.touch(mode=0o700)
+        script = prefix / "Cellar/opencode-team/0.3.15/libexec/shared/maintenance.py"
+
+        interrupt = False
+
+        def fake_brew(args, *, timeout):
+            if args[0] == "/usr/bin/curl":
+                self.assertEqual(args[-1], "https://api.github.com/repos/ThomasDanilo96/homebrew-opencode-team/releases/latest")
+                self.assertFalse((config / ".setup-lock").exists())
+                return '{"tag_name":"v0.3.16","draft":false,"prerelease":false}'
+            self.assertTrue((config / ".setup-lock").is_file())
+            self.assertEqual(args[:4], [str(brew), "ruby", str(script.with_name("update-team.rb")), "--"])
+            self.assertEqual(args[-1], "0.3.16")
+            self.assertLessEqual(timeout, 600)
+            if interrupt:
+                raise subprocess.TimeoutExpired(["mock-brew"], timeout=600)
+            return '{"status":"updated","version":"0.3.16","rollback":"0.3.15"}\n'
+
+        with mock.patch.dict(os.environ, {"OPENCODE_TEAM_HOME": ""}), \
+                mock.patch.object(maintenance.sys, "platform", "darwin"), \
+                mock.patch.object(maintenance.pwd, "getpwuid",
+                                  return_value=mock.Mock(pw_dir=str(self.home))), \
+                mock.patch.object(maintenance, "update_activity", return_value={"status": "idle"}), \
+                mock.patch.object(maintenance, "run_command", side_effect=fake_brew):
+            response = maintenance.automatic_update(self.home / ".local/share/opencode-team", state, script, False)
+            self.assertEqual(response["status"], "updated")
+            self.assertFalse((config / ".setup-lock").exists())
+            interrupt = True
+            response = maintenance.automatic_update(self.home / ".local/share/opencode-team", state, script, False)
+            self.assertEqual(response, {"status": "error", "reason": "homebrew-timeout", "launch_gate_retained": True})
+            self.assertTrue((config / ".setup-lock").is_file())
+
+    def test_quota_update_defers_retained_lease_and_invalid_state(self):
+        quota = self.state.parent / "best/quota"
+        quota.mkdir(parents=True, mode=0o700)
+        path = quota / "state.json"
+        path.touch(mode=0o600)
+        record = {"version": 1, "sources": {}, "snapshots": [], "usage": [], "decisions": [],
+                  "leases": [{"expiresAt": "2000-01-01T00:00:00Z"}]}
+        path.write_text(json.dumps(record))
+        self.assertEqual(maintenance.quota_update_blocker(self.state), "quota-reservations")
+        record["leases"] = None
+        path.write_text(json.dumps(record))
+        self.assertEqual(maintenance.quota_update_blocker(self.state), "activity-state-unknown")
+        record["leases"] = []
+        path.write_text(json.dumps(record))
+        self.assertIsNone(maintenance.quota_update_blocker(self.state))
+        (quota / "state.json.lock").mkdir(mode=0o700)
+        self.assertEqual(maintenance.quota_update_blocker(self.state), "quota-locked")
+
+    def test_update_formula_must_match_canonical_tracking_blob(self):
+        repository = self.root / "tap"
+        repository.mkdir()
+        formula = repository / "Formula/opencode-team.rb"
+        formula.parent.mkdir()
+        formula.write_text("# official\n")
+
+        def git(*args):
+            return subprocess.run(
+                ["/usr/bin/git", "-C", str(repository), "-c", "user.name=Fixture",
+                 "-c", "user.email=fixture@example.invalid", *args],
+                capture_output=True, check=True, timeout=10,
+            )
+
+        git("init", "--quiet")
+        git("symbolic-ref", "HEAD", "refs/heads/master")
+        git("add", "Formula/opencode-team.rb")
+        git("commit", "--quiet", "-m", "official")
+        git("update-ref", "refs/remotes/origin/master", "HEAD")
+        # Load the helper without Homebrew's libraries. This only exercises the
+        # real Git read-only provenance checks against our throwaway tap.
+        ruby = """
+          $LOADED_FEATURES.concat(%w[formula_installer.rb install.rb keg.rb trust.rb upgrade.rb])
+          require "pathname"
+          require ARGV.fetch(0)
+          file = Pathname.new(ARGV.fetch(1))
+          tap = Struct.new(:path).new(file.parent.parent)
+          puts TeamUpdate.official_formula_contents(tap, file) ? "official" : "rejected"
+        """
+
+        def verdict():
+            return subprocess.run(
+                ["/usr/bin/ruby", "-e", ruby, str(ROOT / "shared/update-team.rb"), str(formula)],
+                capture_output=True, check=True, timeout=10, text=True,
+            ).stdout.strip()
+
+        self.assertEqual(verdict(), "official")
+        formula.write_text("raise 'local modified formula should never load'\n")
+        self.assertEqual(verdict(), "rejected")
+        git("add", "Formula/opencode-team.rb")
+        git("commit", "--quiet", "-m", "local commit")
+        git("remote", "add", "fake", "https://example.invalid/mock.git")
+        git("update-ref", "refs/remotes/fake/master", "HEAD")
+        git("config", "branch.master.remote", "fake")
+        git("config", "branch.master.merge", "refs/heads/master")
+        self.assertEqual(git("rev-parse", "@{upstream}").stdout, git("rev-parse", "HEAD").stdout)
+        self.assertEqual(verdict(), "rejected")
+
     def test_keg_retirement_uses_only_the_packaged_homebrew_helper(self):
         helper = self.state / "retire-kegs.rb"
         script = self.state / "Cellar/opencode-team/0.3.13_14/libexec/shared/maintenance.py"

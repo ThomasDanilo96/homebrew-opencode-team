@@ -8,7 +8,6 @@ case "$target" in
   darwin-arm64|linux-arm64|linux-x64-baseline) ;;
   *) echo "Unsupported Homebrew runtime target: $target" >&2; exit 2 ;;
 esac
-[[ "$(bun --version)" == 1.4.4 ]]
 if [[ $# == 2 ]]; then
   exec python3 -B - "$root" "${BASH_SOURCE[0]}" "$target" "$output" <<'PY'
 import sys
@@ -23,10 +22,19 @@ mkdir "$output"
 output="$(cd "$output" && pwd -P)"
 trap 'exit 130' INT
 trap 'exit 143' TERM
-upstream=c0ad18b402eb2827fc1ee71c171b1177b3fc02d1
-version=2.3.2
-source_sha=cb6486bf0e8a5fb49b5367beca7685e45f311bfe2a38b2ad15c6a3e3bdcf8bc9
+source_metadata="$(python3 - "$root/.github/runtime-source.json" <<'PY'
+import json, sys
+
+with open(sys.argv[1]) as handle:
+    metadata = json.load(handle)
+print(*(metadata[key] for key in ("version", "upstream", "source_sha256", "bun_version", "patch_sha256")))
+PY
+)"
+read -r version upstream source_sha bun_version patch_sha <<< "$source_metadata"
+[[ "$version" =~ ^2\.[0-9]+\.[0-9]+$ && "$upstream" =~ ^[0-9a-f]{40}$ && "$source_sha" =~ ^[0-9a-f]{64}$ ]]
+[[ "$(bun --version)" == "$bun_version" ]]
 patch="$root/patches/opencode-v$version-tui-prompt-admission.patch"
+test "$(shasum -a 256 "$patch" | awk '{print $1}')" = "$patch_sha"
 curl --fail --silent --show-error --location --proto '=https' --max-time 180 \
   "https://codeload.github.com/anomalyco/opencode/tar.gz/$upstream" -o "$scratch/source.tar.gz"
 (cd "$scratch" && printf '%s  source.tar.gz\n' "$source_sha" | shasum -a 256 -c -)

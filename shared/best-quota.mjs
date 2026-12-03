@@ -23,7 +23,8 @@ const MAX_ENTRIES = 4096;
 const MAX_BYTES = 16 * 1024 * 1024;
 // Runtimes whose hook contract this governor was qualified against. A version
 // outside this list blocks admission instead of silently skipping the guard.
-export const VERIFIED_RUNTIME_VERSIONS = ['2.2.5', '2.2.7', '2.3.2'];
+export const TEAM_QUOTA_RUNTIME_VERSIONS = ['2.3.2', '2.4.4'];
+export const VERIFIED_RUNTIME_VERSIONS = ['2.2.5', '2.2.7', ...TEAM_QUOTA_RUNTIME_VERSIONS];
 export const verifiedRuntime = version => typeof version === 'string' && VERIFIED_RUNTIME_VERSIONS.includes(version);
 // A busy shared state may make progress for longer than one acquisition budget.
 // Progress can renew that budget, but never beyond the total bounded wait.

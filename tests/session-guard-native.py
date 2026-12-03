@@ -114,8 +114,14 @@ for label in ("BEST", "FREE"):
         thread.start()
         cfg = root / "config-dir"
         inline_plugin = os.environ.get("SESSION_GUARD_TEST_INLINE_PLUGIN") == "1"
-        if not inline_plugin:
-            shutil.copytree(PLUGIN, cfg / "plugins" / "opencode-team.session-guard")
+        # The checkout may be under the login HOME, where the sandbox denies reads.
+        # A separate path keeps the inline case independent of plugin discovery.
+        plugin_dir = (
+            root / "inline-plugin"
+            if inline_plugin
+            else cfg / "plugins" / "opencode-team.session-guard"
+        )
+        shutil.copytree(PLUGIN, plugin_dir)
         observer = cfg / "plugins" / "session-guard-fixture-observer"
         observer.mkdir(parents=True)
         (observer / "package.json").write_text(
@@ -194,7 +200,7 @@ export default Plugin.define({{
             },
         }
         if inline_plugin:
-            env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"plugins": [str(PLUGIN)]})
+            env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"plugins": [str(plugin_dir)]})
         sb = root / "isolation.sb"
         sb.write_text(f"""(version 1)
 (allow default)

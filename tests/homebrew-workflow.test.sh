@@ -44,7 +44,6 @@ grep -Fq 'brew install --verbose ThomasDanilo96/opencode-team/opencode-team' "$w
 grep -Fq 'runs-on: macos-26' "$workflow"
 grep -Fq 'shared/profiles.mjs' "$workflow"
 grep -Fq 'prepublication-staging:' "$workflow"
-grep -Fq "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && needs.release_state.outputs.published == 'false'" "$workflow"
 grep -Fq 'candidate_sha="$(git rev-parse HEAD)"' "$workflow"
 grep -Fq 'test "$candidate_sha" = "$GITHUB_SHA"' "$workflow"
 grep -Fq 'git archive --format=tar.gz --prefix="opencode-team-$version/" "$candidate_sha"' "$workflow"
@@ -84,9 +83,9 @@ if "python3 -B -m unittest" in source_validation:
     raise SystemExit("source-validation must not call python tests directly (use guardrail runner)")
 
 staging = text.split("  prepublication-staging:\n", 1)[1].split("  official-archive-validation:\n", 1)[0]
-staging_gate = "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && needs.release_state.outputs.published == 'false'"
-if staging_gate not in staging or staging.count("    if:") != 1:
-    raise SystemExit("Phase A must require master dispatch with no published vVERSION tag")
+staging_gate = "if: (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run') && github.ref == 'refs/heads/master' && needs.release_state.outputs.published == 'false'"
+if [line.strip() for line in staging.splitlines() if line.startswith("    if:")] != [staging_gate]:
+    raise SystemExit("Phase A must require master qualification or dispatch with no published vVERSION tag")
 if 'test "$GITHUB_REF_NAME" = master' not in staging:
     raise SystemExit("Phase A must prepare the canonical master branch")
 if "- name: Checkout candidate source\n        uses: actions/checkout@v4\n        with:\n          ref: ${{ github.sha }}" not in staging:
@@ -144,15 +143,19 @@ if "inputs.publish_stable_release" not in clean_install:
     raise SystemExit("release publication dispatch must reuse, not repeat, the verified stable clean-install")
 
 release = text.split("  publish-stable-release:\n", 1)[1]
-if "needs: [source-validation, release_state]" not in release or "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish_stable_release && needs.release_state.outputs.published == 'true'" not in release:
-    raise SystemExit("stable Release creation must require master dispatch and explicit publication")
+if "needs: [source-validation, release_state, official-archive-validation]" not in release or \
+   "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish_stable_release" not in release or \
+   "vars.TEAM_AUTO_PUBLISH == 'true' && needs.official-archive-validation.result == 'success'" not in release or \
+   "environment: stable-release" not in release:
+    raise SystemExit("stable Release creation must require explicit dispatch or protected opt-in after Phase B")
 if "Verify Phase B evidence for immutable tag SHA" not in release or 'git -c credential.interactive=false ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}"' not in release:
     raise SystemExit("publication must resolve the immutable tag SHA before checking Phase B evidence")
 if "gh run list" not in release or "--event push --branch \"$tag\"" not in release or 'select(.headSha == $sha and .conclusion == "success")' not in release or 'select(.name == "official-archive-validation")' not in release:
     raise SystemExit("publication must refuse missing, failed, or mismatched Phase B evidence")
 if 'cmp "$receipt" "$assets/runtime-receipt.json"' not in release or \
-   'stage-qualified-runtime.sh "$VERIFIED_TAG_SHA"' not in release or 'test "$tag_sha" = "$GITHUB_SHA"' not in release:
-    raise SystemExit("publication must bind each asset to the exact qualified tag and Phase A matrix receipt")
+   'stage-qualified-runtime.sh "$VERIFIED_TAG_SHA"' not in release or 'test "$tag_sha" = "$GITHUB_SHA"' not in release or \
+   '--name phase-b-runtime-receipt' not in release:
+    raise SystemExit("publication must bind each asset to the exact qualified tag and Phase B receipt")
 if 'echo "tag_sha=$tag_sha" >>"$GITHUB_OUTPUT"' not in release or 'VERIFIED_TAG_SHA: ${{ steps.verify-phase-b.outputs.tag_sha }}' not in release or '"$current_tag_sha" != "$VERIFIED_TAG_SHA"' not in release:
     raise SystemExit("publication must recheck the immutable tag SHA immediately before Release creation")
 if "      actions: read\n      contents: write" not in release:
@@ -173,6 +176,60 @@ if command -v actionlint >/dev/null 2>&1; then
   actionlint "$workflow"
 fi
 
+# Exercise official series filtering, numeric ordering, and annotated-tag peeling.
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
+
+with tempfile.TemporaryDirectory(prefix="team-upstream-") as directory:
+    root = Path(directory)
+    commit = "b" * 40
+    for name, script in {
+        "gh": f"""#!/bin/sh
+case "$2" in
+  --paginate) printf '%s\\n' '[{{"tag_name":"v2.9.9","draft":false,"prerelease":false}},
+    {{"tag_name":"v2.11.0","draft":false,"prerelease":true}}]'
+    printf '%s\\n' '[{{"tag_name":"v2.10.0","draft":false,"prerelease":false}},
+    {{"tag_name":"v2.90.0-nightly","draft":false,"prerelease":false}},
+    {{"tag_name":"v1.99.0","draft":false,"prerelease":false}}]' ;;
+  repos/anomalyco/opencode/commits/{commit}) echo {'b' * 40} ;;
+  *) exit 9 ;;
+esac
+""",
+        "git": f"""#!/bin/sh
+test "$6" = refs/tags/v2.10.0 || exit 8
+printf '%s\\t%s\\n' {'a' * 40} "$6" {commit} "$7"
+""",
+    }.items():
+        file = root / name
+        file.write_text(script)
+        file.chmod(0o700)
+    env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+    result = subprocess.check_output(
+        ["bash", ".github/scripts/discover-team-upstream.sh"], env=env, text=True, timeout=10,
+    )
+    assert json.loads(result) == {"version": "2.10.0", "upstream": commit}
+    print("Stable V2 discovery and annotated tag PASS")
+
+    workflow = Path(".github/workflows/session-guard-runtime.yml").read_text()
+    select = workflow.split("        id: select\n", 1)[1].split("\n  runtime:\n", 1)[0].split("        run: |\n", 1)[1]
+    pin = json.loads(Path(".github/runtime-source.json").read_text())
+    (root / "upstream.json").write_text(json.dumps({key: pin[key] for key in ("version", "upstream")}))
+    output = root / "output"
+    for candidate, attempted, expected in [(pin["version"], "true", ""), ("", "", ""),
+                                          (pin["version"], "", "build=true\n")]:
+        output.write_text("")
+        subprocess.run(["bash", "-eu", "-c", textwrap.dedent(select)], check=True, timeout=10,
+                       env={**env, "GITHUB_EVENT_NAME": "schedule", "CANDIDATE": candidate,
+                            "ATTEMPTED": attempted, "RUNNER_TEMP": str(root), "GITHUB_OUTPUT": str(output)})
+        assert output.read_text() == expected
+    print("Previously attempted versions skip the runtime matrix; reviewed candidate runs once")
+PY
+
 # Execute the real publication block with local mocks: no GitHub mutations.
 python3 - "$workflow" <<'PY'
 import hashlib
@@ -187,6 +244,8 @@ import textwrap
 text = Path(sys.argv[1]).read_text()
 step = text.split('      - name: Publish stable GitHub Release with qualified runtime assets\n', 1)[1]
 script = textwrap.dedent(step.split('        run: |\n', 1)[1])
+metadata = Path('.github/runtime-source.json').read_text()
+upstream = json.loads(metadata)['version']
 with tempfile.TemporaryDirectory(prefix='team-release-') as directory:
     root = Path(directory)
     (root / 'VERSION').write_text(Path('VERSION').read_text())
@@ -194,13 +253,16 @@ with tempfile.TemporaryDirectory(prefix='team-release-') as directory:
     (root / 'git').write_text('#!/bin/sh\nprintf "%s\\trefs/tags/v%s\\n" "$VERIFIED_TAG_SHA" "$(cat VERSION)"\n')
     staging = root / '.github/scripts/stage-qualified-runtime.sh'
     staging.parent.mkdir(parents=True)
+    (root / '.github/runtime-source.json').write_text(metadata)
     staging.write_text('mkdir "$2"\ncp fixture/* "$2/"\n')
     fixtures = root / 'fixture'
     fixtures.mkdir()
-    (fixtures / 'runtime-receipt.json').write_text('{"matrix_run": 13}\n')
+    receipt = {'commit': 'a' * 40, 'matrix_run': '13', 'runtime_lock_sha256': 'c' * 64}
+    (fixtures / 'runtime-receipt.json').write_text(json.dumps(receipt))
+    (root / 'phase-b.json').write_text(json.dumps(receipt))
     targets = ('darwin-arm64', 'linux-arm64', 'linux-x64-baseline')
     for target in targets:
-        (fixtures / f'opencode-team-runtime-2.3.2-{target}.tar.gz').write_text(target)
+        (fixtures / f'opencode-team-runtime-{upstream}-{target}.tar.gz').write_text(target)
     (fixtures / 'runtime-lock.json').write_text(json.dumps({
         target: {'sha256': hashlib.sha256(target.encode()).hexdigest()} for target in targets
     }))
@@ -209,12 +271,10 @@ import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
 scenario = os.environ['SCENARIO']
-if args[:2] == ['run', 'list']:
-    print(json.dumps([{'databaseId': 12, 'headSha': os.environ['VERIFIED_TAG_SHA'], 'conclusion': 'success'}]))
-    sys.exit(0)
 if args[:2] == ['run', 'download']:
+    assert args[2] == '12' and args[args.index('--name')+1] == 'phase-b-runtime-receipt'
     dest = Path(args[args.index('--dir')+1]); dest.mkdir()
-    (dest/'runtime-receipt.json').write_bytes(Path('fixture/runtime-receipt.json').read_bytes())
+    (dest/'runtime-receipt.json').write_bytes(Path('phase-b.json').read_bytes())
     sys.exit(0)
 if args[:2] == ['release', 'create']:
     assert '--draft' in args and '--verify-tag' in args
@@ -233,15 +293,18 @@ else:
 ''')
     for name in ['git', 'gh']:
         (root / name).chmod(0o755)
-    for scenario, succeeds in [('created', True), ('failed', False), ('missing-asset', False), ('bad-digest', False)]:
+    for scenario, succeeds in [('created', True), ('failed', False), ('missing-asset', False),
+                               ('changed-matrix', False), ('bad-digest', False)]:
         (root / 'published').unlink(missing_ok=True)
         tmp = root / scenario
         tmp.mkdir()
         if scenario == 'bad-digest':
-            (fixtures / f'opencode-team-runtime-2.3.2-{targets[0]}.tar.gz').write_text('unqualified bytes')
+            (fixtures / f'opencode-team-runtime-{upstream}-{targets[0]}.tar.gz').write_text('unqualified bytes')
+        (fixtures / 'runtime-receipt.json').write_text(
+            json.dumps({**receipt, 'matrix_run': '14'} if scenario == 'changed-matrix' else receipt))
         env = {**os.environ, 'PATH': str(root) + os.pathsep + os.environ['PATH'],
                'VERIFIED_TAG_SHA': 'a' * 40, 'SCENARIO': scenario,
-               'RUNNER_TEMP': str(tmp), 'GITHUB_REPOSITORY': 'fixture/team'}
+               'RUNNER_TEMP': str(tmp), 'GITHUB_REPOSITORY': 'fixture/team', 'PHASE_B_RUN_ID': '12'}
         result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root,
                                 env=env, capture_output=True, text=True, timeout=15)
         assert (result.returncode == 0) == succeeds, (scenario, result.returncode, result.stdout, result.stderr)

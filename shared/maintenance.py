@@ -15,6 +15,7 @@ import hashlib
 import json
 import math
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -880,7 +881,7 @@ def space_sample(data, state):
     allocated = 0
     try:
         directories = [state / SNAPSHOTS, state / "logs", uv_cache_path(data)]
-        files = [state / "last-scheduled.json", state / "last-manual.json",
+        files = [state / "last-scheduled.json", state / "last-manual.json", state / "rollback-keg.tar.gz",
                  *state.glob(RECEIPT_TEMP_PREFIX + "*")]
         for profile in PROFILES:
             db = data / profile / "data/opencode/opencode.db"
@@ -1011,6 +1012,193 @@ def update_check(dry_run):
     return {"status": "informational", "outdated_count": outdated}
 
 
+def update_enabled(state):
+    marker = safe_path(state.parent / "update.json", private=True)
+    if not marker.exists():
+        return False
+    if marker.stat().st_size <= 1024:
+        preference = json.loads(marker.read_text())
+        if isinstance(preference, dict) and type(preference.get("enabled")) is bool:
+            return preference["enabled"]
+    raise ValueError("invalid-update-preference")
+
+
+def database_update_blocker(path):
+    # Do not distinguish queue entries by age or attempt to recover them here.
+    # This is the packaged runtime's persisted schema; unknown schemas defer.
+    deadline = time.monotonic() + 2
+    with connect(path) as connection:
+        connection.execute("BEGIN")
+        connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_schema WHERE type='table'")}
+        if not {"session_v2", "session_inbox", "job", "automation"} <= tables:
+            return "activity-state-unknown"
+        for table in ("session_inbox", "session_pending", "session_execution_claim", "session_use"):
+            if table not in tables:
+                continue
+            if "session_id" not in columns(connection, table):
+                return "activity-state-unknown"
+            if connection.execute(f'SELECT 1 FROM "{table}" LIMIT 1').fetchone():
+                return "queued-work"
+        for table, condition, reason in (
+            ("session_v2", "time_compacting IS NOT NULL OR time_suspended IS NOT NULL", "unfinished-session"),
+            ("job", "status IS NULL OR status NOT IN ('completed','error','cancelled')", "unfinished-job"),
+            ("automation", "status IS NULL OR status NOT IN ('paused','done')", "scheduled-work"),
+        ):
+            if connection.execute(f'SELECT 1 FROM "{table}" WHERE {condition} LIMIT 1').fetchone():
+                return reason
+    return None
+
+
+def quota_update_blocker(state):
+    quota = safe_path(state.parent / "best/quota", directory=True)
+    # The quota runtime uses an atomic directory lease and replaces its state
+    # file. Any retained reservation, even expired-looking, protects the update.
+    lock = safe_path(quota / "state.json.lock", directory=True)
+    if lock.exists():
+        return "quota-locked"
+    path = safe_path(quota / "state.json", private=True)
+    if not path.exists():
+        return None
+    if path.stat().st_size > 16 * 1024 * 1024:
+        return "activity-state-unknown"
+    record = json.loads(path.read_text())
+    if (not isinstance(record, dict) or type(record.get("version")) is not int
+            or record["version"] != 1 or not isinstance(record.get("sources"), dict)
+            or any(not isinstance(record.get(key), list) for key in ("snapshots", "decisions", "usage"))
+            or not isinstance(record.get("leases", []), list)):
+        return "activity-state-unknown"
+    return "quota-reservations" if record.get("leases") else None
+
+
+def update_activity(data, state):
+    profile = None
+    try:
+        # Native status discovery can migrate service files and can report
+        # "stopped" for an unresponsive service. Never invoke service commands
+        # or read registrations (which can contain credentials).
+        for profile in PROFILES:
+            registrations = safe_path(state.parent / profile / "opencode", directory=True)
+            if any(registrations.glob("service*.json")):
+                return {"status": "deferred", "reason": "service-not-stopped", "profile": profile}
+        for profile in PROFILES:
+            directory = data / profile
+            database = database_path(directory / "data/opencode/opencode.db")
+            # A missing database is not proof of an idle initialized profile.
+            if not database.is_file():
+                return {"status": "deferred", "reason": "activity-state-unknown", "profile": profile}
+            probe = subprocess.run(["/usr/sbin/lsof", "-nP", "-Fpn", "+D", str(directory)],
+                                   capture_output=True, timeout=10)
+            if probe.returncode != 1 or probe.stdout or probe.stderr:
+                return {"status": "deferred", "reason": "profile-open-or-unknown", "profile": profile}
+            reason = database_update_blocker(database)
+            if reason:
+                return {"status": "deferred", "reason": reason, "profile": profile}
+        profile = "best"
+        reason = quota_update_blocker(state)
+        if reason:
+            return {"status": "deferred", "reason": reason, "profile": profile}
+    except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError):
+        return {"status": "deferred", "reason": "activity-state-unknown", "profile": profile}
+    return {"status": "idle"}
+
+
+@contextlib.contextmanager
+def update_launch_gate(config):
+    # Team launchers publish their reader lease BEFORE checking .setup-lock
+    # for the final time, then retain it until their child exits. Once this
+    # exclusive marker exists, no new launcher can pass that check.
+    config = safe_path(config, directory=True)
+    if not config.is_dir():
+        yield "launch-gate-unavailable"
+        return
+    marker = safe_path(config / ".setup-lock", private=True)
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        yield "profile-setup-in-progress"
+        return
+    retain = False
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        readers = safe_path(config / ".launch-leases-v1", directory=True, private=True)
+        if not readers.is_dir():
+            blocker = "launch-gate-unavailable"
+        elif os.path.lexists(config / ".pending"):
+            blocker = "profile-setup-in-progress"
+        else:
+            blocker = "profile-launch-in-progress" if any(readers.iterdir()) else None
+        try:
+            yield blocker
+        except BaseException:
+            # An interrupted upgrade can leave the Homebrew links torn.
+            # Only release after verification or recovery.
+            retain = True
+            raise
+    finally:
+        try:
+            if not retain and os.path.samestat(marker.lstat(), os.fstat(fd)):
+                marker.unlink()
+        finally:
+            os.close(fd)
+
+
+def automatic_update(data, state, script, dry_run):
+    if dry_run:
+        return {"status": "dry-run"}
+    if not update_enabled(state):
+        return {"status": "disabled"}
+    keg = script.parents[2]
+    if sys.platform != "darwin" or keg.parent.name != "opencode-team" or keg.parent.parent.name != "Cellar":
+        return {"status": "deferred", "reason": "not-packaged-macos"}
+    if os.environ.get("OPENCODE_TEAM_HOME") or os.environ["HOME"] != pwd.getpwuid(os.getuid()).pw_dir:
+        return {"status": "deferred", "reason": "not-login-home"}
+    brew = keg.parents[2] / "bin/brew"
+    if not brew.is_file() or not os.access(brew, os.X_OK):
+        return {"status": "deferred", "reason": "homebrew-unavailable"}
+    try:
+        release = json.loads(run_command([
+            "/usr/bin/curl", "-q", "--fail", "--silent", "--proto", "=https",
+            "--max-time", "10", "--max-filesize", "262144",
+            "https://api.github.com/repos/ThomasDanilo96/homebrew-opencode-team/releases/latest",
+        ], timeout=12))
+        target = release.get("tag_name")
+        installed = keg.name.split("_", 1)[0]
+        if (not isinstance(target, str) or not re.fullmatch(r"v\d+\.\d+\.\d+", target)
+                or not re.fullmatch(r"\d+\.\d+\.\d+", installed)
+                or release.get("draft") is not False or release.get("prerelease") is not False):
+            raise ValueError("invalid-team-release")
+        if tuple(map(int, target[1:].split("."))) <= tuple(map(int, installed.split("."))):
+            return {"status": "unchanged"}
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return {"status": "deferred", "reason": "official-release-unavailable"}
+    helper_started = False
+    try:
+        config = Path(os.environ["HOME"]) / ".config/opencode-team"
+        with update_launch_gate(config) as blocker:
+            if blocker:
+                return {"status": "deferred", "reason": blocker}
+            activity = update_activity(data, state)
+            if activity["status"] != "idle":
+                return activity
+            helper_started = True
+            output = run_command([str(brew), "ruby", str(script.with_name("update-team.rb")), "--",
+                                  str(keg), str(state), sys.executable, target[1:]], timeout=600)
+            result = json.loads(output.splitlines()[-1])
+            if result.get("status") not in ("unchanged", "updated", "deferred", "error"):
+                raise ValueError("invalid-update-response")
+            if result.get("reason") == "rollback-needed":
+                raise RuntimeError("rollback-needed")
+            return result
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "reason": "homebrew-timeout", "launch_gate_retained": True}
+    except RuntimeError:
+        return {"status": "error", "reason": "rollback-needed", "launch_gate_retained": True}
+    except (OSError, ValueError, IndexError, AttributeError, subprocess.CalledProcessError):
+        return {"status": "error", "reason": "homebrew-helper-failed", "launch_gate_retained": helper_started}
+
+
 def retire_kegs(state, script, dry_run, revisions=None):
     keg = script.parents[2]
     if sys.platform != "darwin" or keg.parent.name != "opencode-team" or keg.parent.parent.name != "Cellar":
@@ -1042,6 +1230,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--scheduled", action="store_true")
+    parser.add_argument("--automatic-update-preflight", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--retire-kegs", nargs="+", metavar="REVISION",
                         help="recheck and retire only these unlinked Homebrew Team revisions")
     parser.add_argument("--repack-snapshots", choices=("gzip", "sqlite"),
@@ -1049,6 +1238,12 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=SNAPSHOT_BUDGET,
                         help="backup budget in seconds (default %(default)s)")
     args = parser.parse_args(argv)
+    if args.automatic_update_preflight:
+        data, state = maintenance_locations()
+        report = (update_activity(data, state)
+                  if update_enabled(state) else {"status": "deferred", "reason": "disabled"})
+        print(json.dumps(report))
+        return 0
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
     if args.repack_snapshots and (args.dry_run or args.scheduled):
@@ -1138,7 +1333,20 @@ def main(argv=None):
                 return report
 
             task("caches", caches)
-            task("updates", update_check, args.dry_run)
+
+            def updates():
+                nonlocal failed
+                if not args.scheduled:
+                    return update_check(args.dry_run)
+                automatic = automatic_update(data, state, script, args.dry_run)
+                failed |= automatic["status"] == "error"
+                # The opt-in path checks the tap before loading its formula.
+                # Do not let the generic outdated scan load it first.
+                report = (update_check(args.dry_run) if automatic["status"] in ("disabled", "dry-run")
+                          else {"status": "informational"})
+                return {**report, "automatic": automatic}
+
+            task("updates", updates)
             if not args.dry_run:
                 receipt = {**identity, "started_at": started_at_run,
                            "finished_at": datetime.now(timezone.utc).isoformat(),

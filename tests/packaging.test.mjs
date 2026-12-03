@@ -8,10 +8,11 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(import.meta.dirname, '..');
+const upstream = JSON.parse(fs.readFileSync(path.join(root, '.github/runtime-source.json'))).version;
 function runtimeFixture(temp) {
   const dir = path.join(temp, 'runtime-assets');
   fs.mkdirSync(dir);
-  const asset = path.join(dir, 'opencode-team-runtime-2.3.2-darwin-arm64.tar.gz');
+  const asset = path.join(dir, `opencode-team-runtime-${upstream}-darwin-arm64.tar.gz`);
   const bytes = Buffer.from('locked runtime fixture');
   fs.writeFileSync(asset, bytes);
   const lock = path.join(dir, 'runtime-lock.json');
@@ -120,9 +121,9 @@ test('published archive identity stays immutable while candidate versions can ad
   const url = source.match(/^  url "([^"]+)"$/m)[1];
   const sha = source.match(/^  sha256 "([0-9a-f]{64})"$/m)[1];
   // Pin the published archive, not HEAD: CI must not compare a commit to itself.
-  const publishedVersion = '0.3.13';
+  const publishedVersion = '0.3.14';
   const oldURL = `https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v${publishedVersion}.tar.gz`;
-  const oldSHA = 'd4bab1a7cbb8c50020a38f761c325c435b9502f19089da52160f36af94c8c5f6';
+  const oldSHA = '06b144ba8a385b9e85b955aaba820c2f3080aaa98d9f2306e0ba9f0a1efccc41';
   const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   assert.match(version, /^\d+\.\d+\.\d+$/);
   const compare = (a, b) => a.split('.').reduce((order, part, i) => order || Math.sign(Number(part) - Number(b.split('.')[i])), 0);
@@ -260,7 +261,7 @@ test('runtime formula validates local resources and requires a complete platform
   const temp = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'team-runtime-formula-'));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const lock = path.join(temp, 'runtime-lock.json');
-  const asset = path.join(temp, 'opencode-team-runtime-2.3.2-darwin-arm64.tar.gz');
+  const asset = path.join(temp, `opencode-team-runtime-${upstream}-darwin-arm64.tar.gz`);
   const output = path.join(temp, 'formula.rb');
   const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   const bytes = Buffer.from('runtime fixture');

@@ -8,7 +8,9 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { updateQuotaState, readQuotaState, VERIFIED_RUNTIME_VERSIONS } from '../shared/best-quota.mjs';
+import { updateQuotaState, readQuotaState, TEAM_QUOTA_RUNTIME_VERSIONS, VERIFIED_RUNTIME_VERSIONS } from '../shared/best-quota.mjs';
+
+const isChildResult = text => text.includes('<subagent ') || text.includes('<background-result kind=\\"subagent\\"');
 
 test('native V2 quota gates existing sessions and native children before local transport', { timeout: 240000 }, async t => {
   const scratch = path.join(fs.realpathSync(os.tmpdir()), 'opencode');
@@ -175,7 +177,7 @@ test('native V2 quota gates existing sessions and native children before local t
   const info = await api('GET', '/api/info');
   assert.ok(VERIFIED_RUNTIME_VERSIONS.includes(info.version),
     `requalify hooks on another runtime version: ${info.version} not in ${VERIFIED_RUNTIME_VERSIONS.join(',')}`);
-  const asyncChildren = info.version === '2.3.2';
+  const asyncChildren = TEAM_QUOTA_RUNTIME_VERSIONS.includes(info.version);
   const delegationRequests = asyncChildren ? 4 : 3;
   async function settleDelegation(sessionID, expectedRequests) {
     if (!asyncChildren) return;
@@ -221,7 +223,10 @@ test('native V2 quota gates existing sessions and native children before local t
   const definition = structuredClone(configuration.providers['quota-test']);
   delete configuration.providers['quota-test'];
   configuration.providers.openai = { ...definition, models: { 'gpt-6.1-sol': { ...definition.models.probe, modelID: 'gpt-6.1-sol' } } };
-  configuration.providers['opencode-go'] = { ...definition, models: { 'qwen3.7-plus': { ...definition.models.probe, modelID: 'qwen3.7-plus' } } };
+  configuration.providers['opencode-go'] = { ...definition, models: {
+    'qwen3.7-plus': { ...definition.models.probe, modelID: 'qwen3.7-plus' },
+    'qwen3.8-flash': { ...definition.models.probe, modelID: 'qwen3.8-flash' },
+  } };
   configuration.model = 'openai/gpt-6.1-sol';
   configuration.providers.openai.models['gpt-6.2-sol'] = { ...definition.models.probe, modelID: 'gpt-6.2-sol' };
   configuration.agents = { build: { model: 'openai/gpt-6.1-sol' }, title: { model: 'openai/gpt-6.1-sol' },
@@ -278,7 +283,7 @@ test('native V2 quota gates existing sessions and native children before local t
       await childHeld;
       return { content: 'CHILD_DONE' };
     }
-    if (text.includes('<subagent ')) return { content: 'BACKGROUND_DONE' };
+    if (isChildResult(text)) return { content: 'BACKGROUND_DONE' };
     const tools = body.messages.slice(user + 1).filter(m => m.role === 'tool');
     if (asyncChildren && tools.length) return { content: 'BACKGROUND_DISPATCHED' };
     if (tools.length >= 2) return { content: 'FOREGROUND_RECOVERY_DONE' };
@@ -297,7 +302,7 @@ test('native V2 quota gates existing sessions and native children before local t
   releaseChild();
   assert.equal(await freshPrompt, 'succeeded');
   await settleDelegation(fresh.id, beforeFresh + 4);
-  assert.equal(requests, beforeFresh + 4, 'parent, explicit foreground recovery, child, parent continuation');
+  assert.equal(requests, beforeFresh + 4, 'parent dispatch, child, and parent continuations');
   assert.equal((await api('GET', '/api/session?limit=20')).data.filter(s => s.parentID === fresh.id).length, 1,
     'rejected background must not create a child');
   assert.equal((readQuotaState(file).leases ?? []).length, 0, 'foreground and request lifecycle release every reservation');
@@ -314,7 +319,7 @@ test('native V2 quota gates existing sessions and native children before local t
       if (asyncChildren) await exploreHeld;
       return { content: 'CHILD_DONE' };
     }
-    if (text.includes('<subagent ')) {
+    if (isChildResult(text)) {
       assert.ok(text.includes('CHILD_DONE'), 'native continuation includes the child result');
       exploreResultReceived = true;
       return { content: 'PARENT_DONE' };
@@ -334,13 +339,14 @@ test('native V2 quota gates existing sessions and native children before local t
     finishExplore();
   }
   await settleDelegation(exploreParent.id, beforeExplore + delegationRequests);
-  if (asyncChildren) assert.ok(exploreResultReceived);
+  if (asyncChildren) assert.ok(exploreResultReceived, JSON.stringify(recentRequests));
   const exploreChild = (await api('GET', '/api/session?limit=20')).data.find(s => s.parentID === exploreParent.id);
   assert.equal(exploreChild?.agent, 'explore');
-  assert.equal(exploreChild.model.variant, 'low');
-   assert.deepEqual(models.slice(beforeExplore), asyncChildren
-     ? ['gpt-6.1-sol', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-sol']
-     : ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.1-sol']);
+  assert.equal(exploreChild.model.providerID, 'opencode-go');
+  assert.equal(exploreChild.model.id, 'qwen3.8-flash');
+  assert.deepEqual(models.slice(beforeExplore), asyncChildren
+    ? ['gpt-6.1-sol', 'gpt-6.1-sol', 'qwen3.8-flash', 'gpt-6.1-sol']
+    : ['gpt-6.1-sol', 'qwen3.8-flash', 'gpt-6.1-sol']);
 
   if (asyncChildren) {
     const { data: goal } = await api('POST', '/api/session', { title: 'BEST goal probe', location: { directory: dir } });
@@ -476,6 +482,7 @@ test('native V2 quota gates existing sessions and native children before local t
     const user = body.messages.findLastIndex(m => m.role === 'user');
     const text = JSON.stringify(body.messages[user]?.content);
     if (text.includes('CHILD_RESUME')) return { content: 'CHILD_RESUMED' };
+    if (isChildResult(text)) return { content: 'PARENT_RESUMED_DONE' };
     if (body.messages.slice(user + 1).some(m => m.role === 'tool')) return { content: 'PARENT_RESUMED_DONE' };
     const tool = body.tools.find(tool => tool.function?.name === 'subagent');
     assert.ok(tool.function.parameters.properties.sessionID, 'native resume schema must use sessionID');
@@ -579,7 +586,7 @@ test('native V2 quota gates existing sessions and native children before local t
     const user = body.messages.findLastIndex(m => m.role === 'user');
     const text = JSON.stringify(body.messages[user]?.content);
     if (text.includes('CHILD_GO')) return { content: 'GO_CHILD_DONE' };
-    if (text.includes('<subagent ')) return { content: 'PARENT_GO_DONE' };
+    if (isChildResult(text)) return { content: 'PARENT_GO_DONE' };
     if (body.messages.slice(user + 1).some(m => m.role === 'tool')) return { content: 'PARENT_GO_DONE' };
     return { tool_calls: [{ index: 0, id: 'go-child', type: 'function', function: { name: 'subagent',
       arguments: JSON.stringify({ agent: 'general', description: 'Bounded Go child', prompt: 'CHILD_GO', background: false }) } }] };
@@ -618,7 +625,7 @@ test('native V2 quota gates existing sessions and native children before local t
   t.diagnostic('PASS: native sessionID resume denies an exhausted Go child while its healthy parent continues, without replacement');
 
   if (asyncChildren) {
-    // Verify the real 2.3.2 resolve boundary and recorded effective variants.
+    // Verify the native resolve boundary and recorded effective variants.
     // Models, quota, qualification evidence and transport remain loopback fixtures.
     const configuredBuild = configuration.agents.build.model;
     configuration.agents.build.model = 'openai/gpt-6.2-sol#medium';
@@ -681,7 +688,7 @@ test('native V2 quota gates existing sessions and native children before local t
       }
       if (body.messages.slice(user + 1).some(m => m.role === 'tool')) return { content: 'FORMATTER_INTEGRATED' };
       sawOffload = body.messages.some(m => m.role === 'system'
-        && JSON.stringify(m.content).includes('Automatically delegate a bounded, ordinary implementation to General'));
+        && JSON.stringify(m.content).includes('Delegate to General when it can own a bounded implementation'));
       if (!sawOffload) return { content: 'NO_AUTOMATIC_DELEGATION_INSTRUCTIONS' };
       return { tool_calls: [{ index: 0, id: 'formatter-delegation', type: 'function', function: { name: 'subagent',
         arguments: JSON.stringify({ agent: 'general', description: 'Formatter implementation',

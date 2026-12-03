@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -153,8 +154,11 @@ function packagedFixture(t) {
   const manifestFile = path.join(runtime, 'manifest.json');
   // Cover hashing more than one chunk, including a partial final read.
   const bytes = fs.readFileSync(path.join(f.dir, 'opencode'), 'utf8') + `// ${' '.repeat(1024 * 1024)}\n`;
-  const manifest = { version: '2.3.2', upstream: 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1',
-    patch_sha256: 'ec2868a11c85e7c73b8b9d6da7e3e35a81310390d48fa2f5918af7cf8d56b74b',
+  const runtimeSource = path.join(root, '.github/runtime-source.json');
+  fs.mkdirSync(path.join(packageRoot, '.github'));
+  fs.copyFileSync(runtimeSource, path.join(packageRoot, '.github/runtime-source.json'));
+  const { version, upstream, patch_sha256 } = JSON.parse(fs.readFileSync(runtimeSource, 'utf8'));
+  const manifest = { version, upstream, patch_sha256,
     platform: process.platform, arch: process.arch, sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
   fs.mkdirSync(path.dirname(path.dirname(opt)), { recursive: true });
   fs.symlinkSync(path.dirname(packageRoot), path.dirname(opt));
@@ -250,6 +254,32 @@ test('packaged BEST and FREE pin the keg runtime, Guard and BEST-only CLI defaul
   assert.equal(await server.setup(undefined), undefined);
   assert.equal(exports['./tui'], './tui.js');
 });
+
+test('packaged BEST publishes its launch lease before the update gate and holds it through child exit',
+  { skip: process.platform !== 'darwin' }, async (t) => {
+    const f = packagedFixture(t);
+    const config = path.join(f.team, 'config');
+    const lock = path.join(config, '.setup-lock');
+    const leases = path.join(config, '.launch-leases-v1');
+    const child = spawn(process.execPath, [path.join(f.packageRoot, 'shared/profiles.mjs'), 'best', '--help'], {
+      cwd: f.dir, env: { ...f.env, MOCK_WAIT: '1' }, stdio: 'ignore',
+    });
+    const exited = once(child, 'exit');
+    try {
+      for (let attempt = 0; attempt < 100 && !fs.existsSync(f.env.MOCK_CAPTURE); attempt++) await delay(20);
+      assert.ok(fs.existsSync(f.env.MOCK_CAPTURE), 'native child started');
+      assert.match(fs.readdirSync(leases).join(), new RegExp(`^${child.pid}-[0-9a-f-]+$`));
+      fs.writeFileSync(lock, '', { flag: 'wx' });
+      const blocked = f.run('free', '--help');
+      assert.equal(blocked.status, 1);
+      assert.match(blocked.stderr, /Setup or rollback in progress/);
+      assert.equal(fs.readdirSync(leases).length, 1, 'a refused launcher removes only its own reader');
+    } finally {
+      child.kill('SIGTERM');
+      await exited;
+    }
+    assert.deepEqual(fs.readdirSync(leases), []);
+  });
 
 test('packaged BEST/FREE runtime refuses invalid installs and overrides without falling back to PATH', async (t) => {
   const f = packagedFixture(t);

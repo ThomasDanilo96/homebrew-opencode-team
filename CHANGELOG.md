@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.15
+
+- Candidate runtime: OpenCode V2 2.4.4. Keep Team and upstream versions separate.
+- Add daily stable V2 discovery and reuse the three-platform runtime matrix and existing Homebrew release gates. Qualification does not publish or promote the tap.
+- On macOS, BEST holds one system-idle sleep assertion during work and releases it after 60 idle seconds. OpenTunnel is independent.
+- Retain the BEST Governor improvements for General, the qualified Go Flash Explore fallback, and bounded Build delegation.
+
 ## 0.3.14
 
 - Fix BEST Explore delegation when MiMo is uncalibrated and Sol Low is already occupied. New delegations can fall back to Go Qwen3.7 Plus after the Governor checks model availability, account safety, effective quota and concurrency. The existing preference order and pinned models for resumed children are preserved.

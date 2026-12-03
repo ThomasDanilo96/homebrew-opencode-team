@@ -285,6 +285,8 @@ function profileEnvironment(profile) {
     env.CTX7_TELEMETRY_DISABLED = '1';
   }
   if (packaged) {
+    env.OPENCODE_TEAM_PACKAGE_ROOT = packageRoot;
+    env.OPENCODE_DISABLE_AUTOUPDATE = '1';
     // Core adds plugin entries across config documents; keep the profile file and CLI config unchanged.
     env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugins: [path.join(packageRoot, 'shared/session-guard')] });
     if (profile === 'best') {
@@ -365,22 +367,23 @@ function repairKegReferences(profile) {
 }
 function packagedBinary() {
   persistedAssetRoot();
-  const version = '2.3.2';
-  const upstream = 'c0ad18b402eb2827fc1ee71c171b1177b3fc02d1';
-  const patch = 'ec2868a11c85e7c73b8b9d6da7e3e35a81310390d48fa2f5918af7cf8d56b74b';
   const runtime = path.join(packageRoot, 'runtime');
   const manifestFile = path.join(runtime, 'manifest.json');
   const binary = path.join(runtime, 'opencode');
   const invalid = (reason) => fail(`Packaged OpenCode runtime ${reason}; reinstall opencode-team`);
-  let manifest;
+  let manifest, pin;
   try {
+    const file = path.join(packageRoot, '.github/runtime-source.json');
+    if (fs.lstatSync(file).isFile()) pin = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (fs.lstatSync(runtime).isDirectory() && fs.lstatSync(manifestFile).isFile()) {
       manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
     }
   } catch {
-    invalid('manifest is missing, unreadable or malformed');
+    invalid('manifest or source pin is missing, unreadable or malformed');
   }
-  if (manifest?.version !== version || manifest.upstream !== upstream || manifest.patch_sha256 !== patch ||
+  if (!/^2\.\d+\.\d+$/.test(pin?.version) || !/^[0-9a-f]{40}$/.test(pin.upstream) ||
+      !/^[0-9a-f]{64}$/.test(pin.patch_sha256) ||
+      manifest?.version !== pin.version || manifest.upstream !== pin.upstream || manifest.patch_sha256 !== pin.patch_sha256 ||
       manifest.platform !== process.platform || manifest.arch !== process.arch ||
       typeof manifest.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(manifest.sha256)) {
     invalid('manifest identity or checksum field is invalid');
@@ -409,6 +412,7 @@ function packagedBinary() {
     !fs.lstatSync(path.join(packageRoot, 'shared/session-guard', file), { throwIfNoEntry: false })?.isFile())) {
     invalid('is missing the packaged Session Guard plugin');
   }
+  const { version } = pin;
   const probe = spawnSync(binary, ['--version'], { env: profileEnvironment('best'), encoding: 'utf8', timeout: 15000 });
   if (probe.error || probe.status !== 0) invalid('executable failed its version check');
   if (probe.stdout.trim().replace(/^(?:opencode\s+)?v?/, '') !== version) invalid(`version mismatch (expected ${version})`);
@@ -949,6 +953,24 @@ function checkIdle() {
   if (fs.existsSync(path.join(roots.config, '.setup-lock'))) fail('Setup or rollback in progress; retry after it finishes');
   if (fs.existsSync(path.join(roots.config, '.pending'))) fail('Interrupted setup; rerun setup before launching');
 }
+function holdLaunchLease() {
+  if (!packaged || process.platform !== 'darwin') return;
+  const directory = path.join(roots.config, '.launch-leases-v1');
+  mkdir(directory);
+  const stat = fs.lstatSync(directory);
+  if (stat.uid !== process.getuid() || (stat.mode & 0o077)) fail('Unsafe Team launch lease directory');
+  // Publish before the caller checks .setup-lock. Maintenance creates that
+  // lock before looking for readers, so the two sides cannot both proceed.
+  const lease = path.join(directory, `${process.pid}-${crypto.randomUUID()}`);
+  fs.writeFileSync(lease, '', { flag: 'wx', mode: 0o600 });
+  const release = () => {
+    process.off('exit', release);
+    fs.unlinkSync(lease);
+  };
+  process.once('exit', release);
+  checkIdle();
+  return release;
+}
 const managedPort = { best: '49376', free: '49377' };
 const managedFile = (profile) => path.join(roots.config, profile, '.managed-service');
 function managedService(profile) {
@@ -1002,9 +1024,13 @@ function doctor() {
 }
 function launch(profile, args) {
   validateProfile(profile);
+  if (packaged && ['upgrade', 'update'].includes(args[0])) {
+    fail('OpenCode Team is Homebrew-managed. Run `brew upgrade ThomasDanilo96/opencode-team/opencode-team` in your shell.');
+  }
   const serviceStatus = args.length === 2 && args[0] === 'service' && args[1] === 'status';
   const modeChange = args.length === 2 && args[0] === 'service' && ['adopt', 'release'].includes(args[1]);
   preflight();
+  const release = holdLaunchLease();
   checkIdle();
   const normalLaunch = !args.length || ['run', 'mini', '-s', '--session', '-c', '--continue'].includes(args[0]);
   if (normalLaunch && managed.some(file => !fs.existsSync(file))) setup(true);
@@ -1051,6 +1077,7 @@ function launch(profile, args) {
   child.on('error', (error) => { console.error(error.message); process.exitCode = 1; });
   child.on('exit', (code, signal) => {
     signals.forEach((s, i) => process.off(s, handlers[i]));
+    release?.();
     if (signal) process.kill(process.pid, signal);
     else process.exitCode = code ?? 1;
   });
@@ -1074,6 +1101,7 @@ function help() {
 try {
   const [action = 'help', ...args] = process.argv.slice(2);
   if (action === 'best' && args[0] === 'quota') {
+    holdLaunchLease();
     const { quotaCLI, nativeUsageReport } = await import('./best-quota-cli.mjs');
     const file = path.join(roots.state, 'best/quota/state.json');
     const quotaScope = { configFile: configFile('best'), databaseDirectory: path.join(roots.data, 'best/data/opencode') };

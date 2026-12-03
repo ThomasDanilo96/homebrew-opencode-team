@@ -9,6 +9,10 @@ env:
   SSH_ASKPASS_REQUIRE: "never"
 
 on:
+  workflow_run:
+    workflows: ['Session Guard runtime qualification']
+    types: [completed]
+    branches: [master]
   push:
     branches: [master, "prerelease/**"]
     tags: ["v*"]
@@ -24,8 +28,38 @@ on:
         default: false
         type: boolean
 
+concurrency:
+  group: homebrew-install-${{ github.event.workflow_run.id || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
+  qualification-trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      qualified: ${{ steps.matrix.outputs.qualified }}
+    steps:
+      - id: matrix
+        if: >-
+          github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule' &&
+          github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha &&
+          github.event.workflow_run.head_repository.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MATRIX_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=phase-a-matrix-$MATRIX_RUN" \
+            --jq '[.artifacts[] | select(.expired == false)] | length')"
+          if [[ "$existing" != 0 ]]; then exit 0; fi
+          gh run view "$MATRIX_RUN" --repo "$GITHUB_REPOSITORY" --json jobs |
+            jq -r '"qualified=" + ([.jobs[] | select(.name | startswith("runtime (")) |
+              select(.conclusion == "success")] | length == 3 | tostring)' >> "$GITHUB_OUTPUT"
+
   source-validation:
+    needs: qualification-trigger
+    if: github.event_name != 'workflow_run' || needs.qualification-trigger.outputs.qualified == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -82,7 +116,7 @@ jobs:
 
   prepublication-staging:
     needs: [source-validation, release_state]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && needs.release_state.outputs.published == 'false'
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run') && github.ref == 'refs/heads/master' && needs.release_state.outputs.published == 'false'
     # This runner is disposable. The staging keg/formula never touches the stable tap.
     runs-on: macos-26
     timeout-minutes: 65
@@ -112,6 +146,7 @@ jobs:
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
+          MATRIX_RUN: ${{ github.event.workflow_run.id }}
         run: |
           echo 'Phase A / artifact: binding candidate archive and isolated formula to dispatch SHA'
           version="$(tr -d '[:space:]' < VERSION)"
@@ -127,7 +162,7 @@ jobs:
           staging_sha256="$(shasum -a 256 "$archive" | awk '{print $1}')"
           bundle="$RUNNER_TEMP/opencode-team-$version-handoff"
           assets="$RUNNER_TEMP/qualified-runtime"
-          bash .github/scripts/stage-qualified-runtime.sh "$candidate_sha" "$assets"
+          bash .github/scripts/stage-qualified-runtime.sh "$candidate_sha" "$assets" "$MATRIX_RUN"
           ruby .github/scripts/render-staging-formula.rb \
             --handoff "$archive" "$candidate_sha" "$PWD" "$bundle" "$assets"
           cp "$bundle/opencode-team-staging.rb" "$formula"
@@ -161,6 +196,13 @@ jobs:
         with:
           name: qualified-runtime-receipt
           path: ${{ runner.temp }}/qualified-runtime/runtime-receipt.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_run'
+        with:
+          name: phase-a-matrix-${{ github.event.workflow_run.id }}
+          path: ${{ runner.temp }}/qualified-runtime/runtime-receipt.json
+          if-no-files-found: error
 
   official-archive-validation:
     needs: [source-validation, release_state]
@@ -197,7 +239,7 @@ jobs:
           tag_commit="$(git rev-parse HEAD)"
           test "$tag_commit" = "$GITHUB_SHA"
           phase_a_runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Homebrew Install" --branch master --limit 100 --json databaseId,headSha,event,conclusion)"
-          phase_a_run_id="$(printf '%s' "$phase_a_runs" | jq -r --arg sha "$tag_commit" '[.[] | select(.headSha == $sha and .event == "workflow_dispatch" and .conclusion == "success")][0].databaseId // empty')"
+          phase_a_run_id="$(printf '%s' "$phase_a_runs" | jq -r --arg sha "$tag_commit" '[.[] | select(.headSha == $sha and (.event == "workflow_dispatch" or .event == "workflow_run") and .conclusion == "success")][0].databaseId // empty')"
           if [ -z "$phase_a_run_id" ]; then
             printf 'No successful Phase A run found for candidate commit %s on master\n' "$tag_commit" >&2
             exit 1
@@ -253,10 +295,15 @@ jobs:
           test "$(cd "$RUNNER_TEMP" && opencode-team version)" = "OpenCode Team $version"
           gitleaks dir "$package_root"
           bash "$package_root/tests/guardrail/runner.sh" smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-b-runtime-receipt
+          path: ${{ runner.temp }}/qualified-runtime/runtime-receipt.json
+          if-no-files-found: error
 
   clean-install:
     needs: release_state
-    if: needs.release_state.outputs.published == 'true' && !((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.official_archive_sha256 != '') || (github.event_name == 'workflow_dispatch' && inputs.publish_stable_release))
+    if: github.event_name != 'workflow_run' && needs.release_state.outputs.published == 'true' && !((github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.official_archive_sha256 != '') || (github.event_name == 'workflow_dispatch' && inputs.publish_stable_release))
     # The current node@22 bottle is available on Tahoe; macos-14 would build V8 from source.
     runs-on: macos-26
     timeout-minutes: 90
@@ -339,8 +386,14 @@ jobs:
           brew audit --strict --formula ThomasDanilo96/opencode-team/opencode-team
 
   publish-stable-release:
-    needs: [source-validation, release_state]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish_stable_release && needs.release_state.outputs.published == 'true'
+    needs: [source-validation, release_state, official-archive-validation]
+    if: >-
+      !cancelled() && needs.source-validation.result == 'success' &&
+      needs.release_state.outputs.published == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.publish_stable_release) ||
+       (github.event_name == 'push' && github.ref_type == 'tag' &&
+        vars.TEAM_AUTO_PUBLISH == 'true' && needs.official-archive-validation.result == 'success'))
+    environment: stable-release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -355,6 +408,7 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
+          PHASE_B_THIS_RUN: ${{ github.event_name == 'push' && needs.official-archive-validation.result == 'success' }}
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           tag="v$version"
@@ -367,6 +421,13 @@ jobs:
             echo "Unable to resolve immutable tag $tag to a commit SHA" >&2
             exit 1
           fi
+          test "$tag_sha" = "$GITHUB_SHA"
+          if [ "$PHASE_B_THIS_RUN" = true ]; then
+            test "$GITHUB_REF" = "refs/tags/$tag"
+            echo "tag_sha=$tag_sha" >>"$GITHUB_OUTPUT"
+            echo "run_id=$GITHUB_RUN_ID" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 'Homebrew Install' --event push --branch "$tag" --limit 100 --json databaseId,headSha,conclusion)"
           run_id="$(printf '%s' "$runs" | jq -r --arg sha "$tag_sha" '[.[] | select(.headSha == $sha and .conclusion == "success")][0].databaseId // empty')"
           if [ -z "$run_id" ]; then
@@ -378,14 +439,15 @@ jobs:
             printf 'Phase B job for tag SHA %s did not pass (result: %s)\n' "$tag_sha" "${job:-missing}" >&2
             exit 1
           fi
-          test "$tag_sha" = "$GITHUB_SHA"
           echo "tag_sha=$tag_sha" >>"$GITHUB_OUTPUT"
+          echo "run_id=$run_id" >>"$GITHUB_OUTPUT"
 
       - name: Publish stable GitHub Release with qualified runtime assets
         timeout-minutes: 8
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED_TAG_SHA: ${{ steps.verify-phase-b.outputs.tag_sha }}
+          PHASE_B_RUN_ID: ${{ steps.verify-phase-b.outputs.run_id }}
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           tag="v$version"
@@ -398,16 +460,17 @@ jobs:
             printf 'Tag %s changed after Phase B verification (verified %s, current %s)\n' "$tag" "${VERIFIED_TAG_SHA:-missing}" "${current_tag_sha:-missing}" >&2
             exit 1
           fi
-          phase_a="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 'Homebrew Install' --event workflow_dispatch \
-            --branch master --limit 100 --json databaseId,headSha,conclusion |
-            jq -er --arg sha "$VERIFIED_TAG_SHA" '[.[] | select(.headSha == $sha and .conclusion == "success")][0].databaseId')"
-          gh run download "$phase_a" --name qualified-runtime-receipt --dir "$RUNNER_TEMP/phase-a"
-          receipt="$RUNNER_TEMP/phase-a/runtime-receipt.json"
+          [[ "$PHASE_B_RUN_ID" =~ ^[0-9]+$ ]]
+          gh run download "$PHASE_B_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name phase-b-runtime-receipt --dir "$RUNNER_TEMP/phase-b"
+          receipt="$RUNNER_TEMP/phase-b/runtime-receipt.json"
+          jq -e --arg sha "$VERIFIED_TAG_SHA" '.commit == $sha' "$receipt" >/dev/null
           assets="$RUNNER_TEMP/runtime"
           bash .github/scripts/stage-qualified-runtime.sh "$VERIFIED_TAG_SHA" "$assets" "$(jq -er .matrix_run "$receipt")"
           cmp "$receipt" "$assets/runtime-receipt.json"
+          upstream="$(jq -er .version .github/runtime-source.json)"
           for target in darwin-arm64 linux-arm64 linux-x64-baseline; do
-            file="opencode-team-runtime-2.3.2-$target.tar.gz"
+            file="opencode-team-runtime-$upstream-$target.tar.gz"
             locked="$(jq -er --arg target "$target" '.[$target].sha256' "$assets/runtime-lock.json")"
             test "$(shasum -a 256 "$assets/$file" | awk '{print $1}')" = "$locked"
           done
@@ -416,7 +479,7 @@ jobs:
           notes="$RUNNER_TEMP/release-notes.md"
           awk -v heading="## $version" '$0 == heading { section=1; next } section && /^## / { exit } section' CHANGELOG.md > "$notes"
           test -s "$notes"
-          gh release create "$tag" "$assets"/opencode-team-runtime-2.3.2-*.tar.gz \
+          gh release create "$tag" "$assets"/opencode-team-runtime-"$upstream"-*.tar.gz \
             "$assets/runtime-lock.json" --draft --verify-tag --title "OpenCode Team $tag" --notes-file "$notes"
           test "$(gh release view "$tag" --json isDraft,assets --jq 'select(.isDraft) | .assets | length')" = 4
           gh release edit "$tag" --draft=false --latest

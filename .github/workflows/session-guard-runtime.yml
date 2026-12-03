@@ -1,13 +1,102 @@
 name: Session Guard runtime qualification
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '35 3 * * *'
 
 permissions:
   contents: read
 
+env:
+  GIT_TERMINAL_PROMPT: '0'
+  GCM_INTERACTIVE: 'Never'
+  SSH_ASKPASS_REQUIRE: 'never'
+
+concurrency:
+  group: team-runtime-qualification
+  cancel-in-progress: false
+
 jobs:
-  runtime:
+  upstream:
     if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.select.outputs.build }}
+      bun: ${{ steps.release.outputs.bun }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify the reviewed source and the latest stable V2 release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source=.github/runtime-source.json
+          jq -er '"bun=" + (.bun_version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))' "$source" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
+            bash .github/scripts/discover-team-upstream.sh "$(jq -er .version "$source")" > "$RUNNER_TEMP/upstream.json"
+            jq -e --slurpfile official "$RUNNER_TEMP/upstream.json" \
+              '{version,upstream} == $official[0]' "$source" >/dev/null
+            exit 0
+          fi
+          bash .github/scripts/discover-team-upstream.sh > "$RUNNER_TEMP/upstream.json"
+          public="$(sed -nE 's#.*opencode-team-runtime-([0-9.]+)-darwin-arm64\.tar\.gz.*#\1#p' Formula/opencode-team.rb)"
+          [[ "$public" =~ ^2\.[0-9]+\.[0-9]+$ ]]
+          latest="$(jq -er .version "$RUNNER_TEMP/upstream.json")"
+          if ! jq -en --arg latest "$latest" --arg public "$public" \
+            '($latest | split(".") | map(tonumber)) > ($public | split(".") | map(tonumber))' >/dev/null; then
+            exit 0
+          fi
+          echo "candidate=$latest" >> "$GITHUB_OUTPUT"
+          jq -er '"commit=" + .upstream' "$RUNNER_TEMP/upstream.json" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        if: steps.release.outputs.candidate != ''
+        id: attempted
+        with:
+          path: ${{ runner.temp }}/upstream-attempt
+          key: runtime-attempt-${{ steps.release.outputs.candidate }}-${{ steps.release.outputs.commit }}-${{ hashFiles('.github/runtime-source.json', 'patches/*.patch') }}
+      - name: Record this bounded attempt before qualification
+        if: steps.release.outputs.candidate != '' && steps.attempted.outputs.cache-hit != 'true'
+        run: cp "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/upstream-attempt"
+      - uses: actions/cache/save@v4
+        if: steps.release.outputs.candidate != '' && steps.attempted.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/upstream-attempt
+          key: ${{ steps.attempted.outputs.cache-primary-key }}
+      - name: Require an exact reviewed pin before qualification
+        id: select
+        env:
+          CANDIDATE: ${{ steps.release.outputs.candidate }}
+          ATTEMPTED: ${{ steps.attempted.outputs.cache-hit }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            if [[ -z "$CANDIDATE" || "$ATTEMPTED" == true ]]; then exit 0; fi
+            if ! jq -e --slurpfile latest "$RUNNER_TEMP/upstream.json" \
+              '{version,upstream} == $latest[0]' .github/runtime-source.json >/dev/null; then
+              pin="$(jq -er .version .github/runtime-source.json)"
+              commit="$(jq -er .upstream "$RUNNER_TEMP/upstream.json")"
+              scratch="$(mktemp -d "$RUNNER_TEMP/upstream-patch.XXXXXX")"
+              trap 'rm -rf "$scratch"' EXIT
+              curl -q --fail --silent --show-error --location --proto '=https' --max-time 100 \
+                "https://codeload.github.com/anomalyco/opencode/tar.gz/$commit" -o "$scratch/source.tar.gz"
+              mkdir "$scratch/source"
+              tar -xzf "$scratch/source.tar.gz" --strip-components=1 -C "$scratch/source"
+              if ! git -C "$scratch/source" apply --check "$PWD/patches/opencode-v$pin-tui-prompt-admission.patch"; then
+                echo "::error::Team patch does not apply to official V2 $CANDIDATE ($commit); no runtime was built."
+                exit 1
+              fi
+              echo "::error::Team patch applies to V2 $CANDIDATE ($commit), but this commit and archive are not pinned in reviewed Team source."
+              exit 1
+            fi
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+  runtime:
+    needs: upstream
+    if: needs.upstream.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -33,7 +122,7 @@ jobs:
           python-version: "3.13"
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: ${{ needs.upstream.outputs.bun }}
       - uses: Homebrew/actions/setup-homebrew@9adaf5f919d8bcadd00012733acf8d50319d25e3 # main
       - name: Install the shell used by the Homebrew completion test
         if: runner.os == 'Linux'
@@ -55,11 +144,20 @@ jobs:
           brew test --force opencode-team/staging/opencode-team-staging
           prefix="$(brew --prefix opencode-team/staging/opencode-team-staging)"
           "$prefix/bin/opencode-team" version
-           printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
+          printf 'TEAM_PACKAGE=%s\n' "$prefix/libexec" >> "$GITHUB_ENV"
+      - name: Verify native BEST idle sleep on macOS
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/opencode"
+          TMPDIR="$RUNNER_TEMP" OPENCODE_TEAM_CAFFEINATE_TEST_BIN="$TEAM_PACKAGE/runtime/opencode" \
+            "$(brew --prefix node@22)/bin/node" --test "$TEAM_PACKAGE/tests/best-auto-caffeinate-native.test.mjs"
       - name: Verify installed Explore fallback and quota gates
         run: |
           "$(brew --prefix node@22)/bin/node" --test --test-name-pattern='uncalibrated MiMo' \
             "$TEAM_PACKAGE/tests/best-quota-runtime.test.mjs"
+          OPENCODE_QUOTA_NATIVE_BIN="$TEAM_PACKAGE/runtime/opencode" \
+            OPENCODE_QUOTA_NATIVE_BUILD_FALLBACK=1 OPENCODE_QUOTA_NATIVE_BEST_COMPLETION=1 \
+            "$(brew --prefix node@22)/bin/node" --test "$TEAM_PACKAGE/tests/best-quota-native.test.mjs"
       - name: Verify first launch and the installed native scheduler
         timeout-minutes: 12
         run: |
@@ -155,8 +253,9 @@ jobs:
           test -d "$old"
           brew cleanup "$name"
           test ! -e "$old"
-          test "$(opencode-team best --version)" = "opencode v2.3.2"
-          test "$(opencode-team free --version)" = "opencode v2.3.2"
+          upstream="$(jq -er .version .github/runtime-source.json)"
+          test "$(opencode-team best --version)" = "opencode v$upstream"
+          test "$(opencode-team free --version)" = "opencode v$upstream"
           opt="$(brew --prefix "$name")/libexec"
           jq -e --arg opt "$opt" '.skills == [($opt+"/shared/skills")] and
             .plugins[0].package == ($opt+"/shared/best-quota-plugin")' "$OPENCODE_TEAM_HOME/config/best/opencode.jsonc"
@@ -170,6 +269,7 @@ jobs:
         with:
           name: opencode-team-runtime-${{ matrix.target }}
           if-no-files-found: error
+          retention-days: 30
           path: |
             ${{ runner.temp }}/runtime/opencode-team-runtime-*.tar.gz
             ${{ runner.temp }}/runtime/runtime-lock.json

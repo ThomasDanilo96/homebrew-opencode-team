@@ -1,0 +1,1698 @@
+diff --git a/packages/cli/src/config/config.ts b/packages/cli/src/config/config.ts
+index e8920eb..7c1444a 100644
+--- a/packages/cli/src/config/config.ts
++++ b/packages/cli/src/config/config.ts
+@@ -29,6 +29,9 @@ export const layer = Layer.effect(
+     const fs = yield* FileSystem.FileSystem
+     const global = yield* Global.Service
+     const file = path.join(global.config, "cli.json")
++    const defaults = process.env.OPENCODE_CLI_CONFIG_DEFAULTS
++      ? Option.getOrUndefined(decode(parseRecord(process.env.OPENCODE_CLI_CONFIG_DEFAULTS)))
++      : undefined
+     const content = process.env.OPENCODE_CLI_CONFIG_CONTENT
+       ? Option.getOrUndefined(decode(parseRecord(process.env.OPENCODE_CLI_CONFIG_CONTENT)))
+       : undefined
+@@ -62,7 +65,7 @@ export const layer = Layer.effect(
+         ),
+       )
+     const load = Effect.fnUntraced(function* (migration?: Info) {
+-      return merge(migration ?? Option.getOrUndefined(decode(yield* readJson())), content)
++      return merge(defaults, migration ?? Option.getOrUndefined(decode(yield* readJson())), content)
+     })
+ 
+     const get = Effect.fn("cli.config.get")(() =>
+@@ -104,7 +107,7 @@ export const layer = Layer.effect(
+           const config = Option.getOrUndefined(decode(parse(updated, errors, { allowTrailingComma: true })))
+           if (errors.length || config === undefined) return yield* Effect.fail(new Error("Invalid CLI config update"))
+           yield* write(updated.endsWith("\n") ? updated : updated + "\n")
+-          return merge(config, content)
++          return merge(defaults, config, content)
+         }),
+       ).pipe(Effect.mapError((cause) => new Error("Failed to update CLI config", { cause }))),
+     )
+diff --git a/packages/cli/test/config.test.ts b/packages/cli/test/config.test.ts
+index d4629ea..90be083 100644
+--- a/packages/cli/test/config.test.ts
++++ b/packages/cli/test/config.test.ts
+@@ -71,6 +71,40 @@ test("preserves the schema in an existing cli.json", async () => {
+   expect(await Bun.file(file).json()).toEqual(config)
+ })
+ 
++test("CLI defaults fill gaps without masking changes or rewriting the user file", async () => {
++  await using directory = await tmpdir()
++  const file = path.join(directory.path, "cli.json")
++  const previous = process.env.OPENCODE_CLI_CONFIG_DEFAULTS
++  process.env.OPENCODE_CLI_CONFIG_DEFAULTS = JSON.stringify({
++    theme: { name: "tokyonight", mode: "dark" },
++    session: { scrollbar: true, verbosity: "high" },
++  })
++  try {
++    const get = Config.Service.pipe(Effect.flatMap((service) => service.get()))
++    expect(await run(directory.path, get)).toEqual({
++      theme: { name: "tokyonight", mode: "dark" }, session: { scrollbar: true, verbosity: "high" },
++    })
++    expect(await Bun.file(file).exists()).toBe(false)
++    const prior = '{ // keep my settings\n  "theme": {"name":"github"},\n  "session": {"scrollbar":false}\n}\n'
++    await Bun.write(file, prior)
++    expect(await run(directory.path, get)).toEqual({
++      theme: { name: "github", mode: "dark" }, session: { scrollbar: false, verbosity: "high" },
++    })
++    expect(await Bun.file(file).text()).toBe(prior)
++    const changed = await run(directory.path, Config.Service.pipe(Effect.flatMap((service) =>
++      service.update((draft) => { draft.session!.verbosity = "low" }),
++    )))
++    expect(changed.session).toEqual({ scrollbar: false, verbosity: "low" })
++    expect(await run(directory.path, get)).toEqual(changed)
++    expect(parse(await Bun.file(file).text())).toEqual({
++      theme: { name: "github" }, session: { scrollbar: false, verbosity: "low" },
++    })
++  } finally {
++    if (previous === undefined) delete process.env.OPENCODE_CLI_CONFIG_DEFAULTS
++    else process.env.OPENCODE_CLI_CONFIG_DEFAULTS = previous
++  }
++})
++
+ test("merges inline CLI config content over the global config", async () => {
+   await using directory = await tmpdir()
+   const file = path.join(directory.path, "cli.json")
+diff --git a/packages/core/src/idle-sleep.ts b/packages/core/src/idle-sleep.ts
+new file mode 100644
+index 0000000..2d55d08
+--- /dev/null
++++ b/packages/core/src/idle-sleep.ts
+@@ -0,0 +1,60 @@
++import { spawn, type ChildProcess } from "node:child_process"
++import { Effect } from "effect"
++
++const enabled = process.platform === "darwin" && process.env.OPENCODE_TEAM_BEST_AUTO_CAFFEINATE === "1"
++const idleGraceMs = 60_000
++let activity = 0
++let releaseTimer: ReturnType<typeof setTimeout> | undefined
++let helper: ChildProcess | undefined
++let releasing = false
++
++const warn = (error: unknown) => console.warn("BEST Auto Caffeinate:", error)
++
++function inhibit() {
++  try {
++    // macOS watches this exact owner PID, including after SIGKILL. -i does not hold the display awake.
++    const child = spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" })
++    helper = child
++    child.unref()
++    child.on("error", warn)
++    child.once("close", (code, signal) => {
++      helper = undefined
++      const released = releasing
++      releasing = false
++      // Work that arrived while the old child was exiting starts a replacement
++      // only after it has closed. Do not loop on a failed or externally killed helper.
++      if (released && (activity > 0 || releaseTimer)) inhibit()
++      else if (!released && (code || signal)) warn(`caffeinate exited (${signal ?? code})`)
++    })
++  } catch (error) {
++    warn(error)
++  }
++}
++
++const acquire = Effect.sync(() => {
++  activity++
++  clearTimeout(releaseTimer)
++  releaseTimer = undefined
++  if (!helper) inhibit()
++})
++
++const release = Effect.sync(() => {
++  if (--activity !== 0 || !helper) return
++  releaseTimer = setTimeout(() => {
++    releaseTimer = undefined
++    if (!helper || releasing) return
++    releasing = true
++    helper.kill()
++  }, idleGraceMs)
++  releaseTimer.unref()
++})
++
++/** Covers work owned by this runtime process, not open sessions or remote connections. */
++export function withIdleSleep<A, E, R>(work: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
++  if (!enabled) return work
++  return Effect.acquireUseRelease(
++    acquire,
++    () => work,
++    () => release,
++  )
++}
+diff --git a/packages/core/src/job.ts b/packages/core/src/job.ts
+index da98ed8..8d10e35 100644
+--- a/packages/core/src/job.ts
++++ b/packages/core/src/job.ts
+@@ -21,6 +21,7 @@ import { Event } from "@opencode/schema/job"
+ import type { Info as JobInfo } from "@opencode/schema/job"
+ import { Bus } from "./bus.js"
+ import { Database } from "./database/database.js"
++import { withIdleSleep } from "./idle-sleep.js"
+ import { JobList } from "./job/list.js"
+ import { type Recovery, RecoverySchema } from "./job/recovery.js"
+ import { JobTable } from "./job/sql.js"
+@@ -427,6 +428,7 @@ export const make = Effect.gen(function* () {
+             Effect.exit,
+             Effect.flatMap((exit) => settle(input.id, result.job, exit)),
+             Effect.asVoid,
++            withIdleSleep,
+             Effect.forkIn(result.job.scope, { startImmediately: true }),
+           )
+         return result.info
+diff --git a/packages/core/src/plugin/host.ts b/packages/core/src/plugin/host.ts
+index cb3367e..7fd2583 100644
+--- a/packages/core/src/plugin/host.ts
++++ b/packages/core/src/plugin/host.ts
+@@ -6,7 +6,7 @@ import { EventManifest } from "@opencode/schema/event-manifest"
+ import type { Event } from "@opencode/schema/event"
+ import { ServerConfig } from "@opencode/schema/mcp"
+ import { App } from "../app.js"
+-import { Clock, Effect, Schema, Stream } from "effect"
++import { Clock, Effect, Option, Schema, Stream } from "effect"
+ import { Agent } from "../agent.js"
+ import { Artifact } from "../artifact.js"
+ import { AISDK } from "../aisdk.js"
+@@ -17,13 +17,17 @@ import { Environment } from "../environment/index.js"
+ import { Bus } from "../bus.js"
+ import { Integration } from "../integration.js"
+ import { IntegrationConnection } from "../integration/connection.js"
++import { Job } from "../job.js"
+ import { KV } from "../kv.js"
+ import { Location } from "../location.js"
+ import { LocationServiceMap } from "../location-service-map.js"
+ import { Model } from "../model.js"
+ import { Mcp } from "../mcp/index.js"
+ import { Session } from "../session.js"
++import { SessionBackground } from "../session/background.js"
+ import { InstructionEntry } from "../session/instruction-entry.js"
++import { SessionMessagePage } from "../session/message-page.js"
++import { SessionTransfer } from "../session/transfer.js"
+ import { PersistentPty } from "../persistent-pty.js"
+ import { Provider } from "../provider.js"
+ import { PushList } from "../push/list.js"
+@@ -82,6 +86,8 @@ export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interfa
+   const pushList = yield* PushList.Service
+   const pushSender = yield* PushSender.Service
+   const sessions = yield* Session.Service
++  const sessionTransfer = yield* SessionTransfer.Service
++  const jobs = yield* Job.Service
+   const instructionEntries = yield* InstructionEntry.Service
+   const persistentPty = yield* PersistentPty.Service
+   const locations = yield* LocationServiceMap.Service
+@@ -292,6 +298,21 @@ export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interfa
+       }) as Plugin.Context["event"]["subscribe"],
+     },
+     experimental: {
++      job: {
++        list: Effect.fnUntraced(function* (query) {
++          if (query?.sessionID !== undefined) yield* sessions.get(query.sessionID)
++          return yield* SessionBackground.list(
++            jobs,
++            { get: (sessionID) => sessions.get(sessionID).pipe(Effect.option, Effect.map(Option.getOrUndefined)) },
++            query,
++          )
++        }),
++      },
++      sessionImport: (input) =>
++        sessionTransfer.import({
++          data: { info: input.info, messages: input.messages },
++          location: input.location ?? { directory: AbsolutePath.make(process.cwd()) },
++        }),
+       terminal: {
+         read: (input) => persistentPty.read(input.sessionID, input.lines),
+       },
+@@ -613,9 +634,19 @@ export const make = Effect.fn("PluginHost.make")(function* (plugin: Pick<Interfa
+           }),
+         ),
+     },
++    message: {
++      list: Effect.fnUntraced(function* (query) {
++        const input = yield* SessionMessagePage.input(query)
++        return SessionMessagePage.output(yield* sessions.messages(input), input.order)
++      }),
++    },
+     session: {
+       hook: (name, callback, options) => hooks.register("session", name, callback, options),
+       list: sessions.list,
++      active: () =>
++        sessions.active.pipe(
++          Effect.map((active) => Object.fromEntries(Array.from(active, (id) => [id, { type: "running" as const }]))),
++        ),
+       create: (input) =>
+         sessions.create({
+           id: input?.id,
+@@ -708,6 +739,8 @@ export const requirements = LayerNode.group([
+   Permission.node,
+   PluginHooks.node,
+   Session.node,
++  SessionTransfer.node,
++  Job.node,
+   InstructionEntry.node,
+   PersistentPty.node,
+   LocationServiceMap.node,
+diff --git a/packages/core/src/session/compaction.ts b/packages/core/src/session/compaction.ts
+index 289118c..646f095 100644
+--- a/packages/core/src/session/compaction.ts
++++ b/packages/core/src/session/compaction.ts
+@@ -14,7 +14,7 @@ import {
+   type Usage,
+ } from "@opencode/ai/effect"
+ import type { StreamOptions } from "@opencode/ai/route"
+-import type { SessionCompactionResult } from "@opencode/plugin/effect/session"
++import type { SessionCompactionModelResolve, SessionCompactionResult } from "@opencode/plugin/effect/session"
+ import type { SessionError } from "@opencode/schema/session-error"
+ import { makeLocationNode } from "@opencode/util/effect/app-node"
+ import { Cause, Clock, Context, DateTime, Effect, Exit, Fiber, Layer, Result, Scope, Stream } from "effect"
+@@ -25,6 +25,8 @@ import { aiClient } from "../effect/app-node-platform.js"
+ import { Flag } from "../flag.js"
+ import { Job } from "../job.js"
+ import { Model } from "../model.js"
++import { ModelResolver } from "../model-resolver.js"
++import { PluginHooks } from "../plugin/hooks.js"
+ import { State } from "../state.js"
+ import { Token } from "../util/token.js"
+ import { SessionCompactionBackground } from "./compaction-background.js"
+@@ -262,6 +264,8 @@ export const layer = Layer.effect(
+     const llm = yield* AI.Service
+     const catalog = yield* Model.Service
+     const models = yield* SessionRunnerModel.Service
++    const resolver = yield* ModelResolver.Service
++    const hooks = yield* PluginHooks.Service
+     const db = (yield* Database.Service).db
+     const requests = yield* SessionModelRequest.Service
+     const store = yield* SessionStore.Service
+@@ -330,14 +334,53 @@ export const layer = Layer.effect(
+       if (trigger.reason !== "manual")
+         yield* bus.publish(SessionEvent.Compaction.Started, { sessionID: context.session.id, reason: "auto" })
+       const swapped = held ? yield* usePrecomputed(selected, held, budget, native) : undefined
+-      const compaction = swapped
+-        ? Effect.succeed(swapped)
+-        : native
+-          ? compactNatively(selected, budget, settings.keep)
+-          : summarize(selected, budget, settings.keep)
++      if (swapped) return yield* publish(selected, swapped)
++      const admission: SessionCompactionModelResolve = {
++        sessionID: context.session.id,
++        model: selected.context.model.ref,
++        background: false,
++      }
++      const failure = (message: string): Failure => ({ error: { type: "compaction.failed", message } })
++      const compaction = Effect.gen(function* () {
++        yield* hooks.trigger("session", "experimental.compaction.model.resolve", admission).pipe(
++          // A promised hook must publish its release callback before interruption can finalize this scope.
++          Effect.uninterruptible,
++          Effect.catchDefect(() => Effect.fail(failure("Compaction admission unavailable; history retained."))),
++        )
++        if (admission.denied) return yield* Effect.fail(failure(admission.denied))
++        if (!admission.release) {
++          const result = yield* native
++            ? compactNatively(selected, budget, settings.keep)
++            : summarize(selected, budget, settings.keep)
++          return { selected, result }
++        }
++        const admitted = yield* resolver.resolve(admission.model).pipe(
++          Effect.mapError(() => failure("Admitted compaction model unavailable; history retained.")),
++        )
++        if (!admitted) return yield* Effect.fail(failure("Admitted compaction model unavailable; history retained."))
++        // The current history may start with an encrypted window owned by the chat model.
++        // Re-read with the admitted ref so incompatible windows expand back to their original messages.
++        const messages = context.messages.some(SessionHistory.isNativeCompaction) &&
++            (context.model.ref.providerID !== admitted.ref.providerID || context.model.ref.id !== admitted.ref.id)
++          ? yield* SessionHistory.load(db, context.session.id, admitted.ref).pipe(
++              Effect.mapError(() => failure("Compaction history unavailable; history retained.")),
++            )
++          : context.messages
++        const routed = { ...selected, context: { ...selected.context, model: admitted, messages } }
++        const cap = calculateCeiling(admitted.limit, settings.buffer)
++        // Cross-provider compaction must produce portable text, not a provider-native window.
++        const result = yield* summarize(routed, Math.min(budget, cap), settings.keep)
++        return { selected: routed, result }
++      }).pipe(
++        Effect.ensuring(
++          Effect.promise(async () => { await admission.release?.() }).pipe(
++            Effect.catchDefect(() => Effect.logError("failed to release compaction admission")),
++          ),
++        ),
++      )
+       return yield* compaction.pipe(
+         Effect.matchEffect({
+-          onSuccess: (result) => publish(selected, result),
++          onSuccess: ({ selected, result }) => publish(selected, result),
+           onFailure: (failure) => publish(selected, failure),
+         }),
+       )
+@@ -398,6 +441,13 @@ export const layer = Layer.effect(
+       const age = (yield* Clock.currentTimeMillis) - DateTime.toEpochMillis(anchor.time.created)
+       if (age > cacheLifetime(context.model.cache?.ttl) - CACHE_MARGIN) return
+ 
++      const admission = yield* hooks.trigger("session", "experimental.compaction.model.resolve", {
++        sessionID,
++        model: context.model.ref,
++        background: true,
++      }).pipe(Effect.catchDefect(() => Effect.succeed({ defer: true })))
++      if (admission.defer) return
++
+       const model = yield* selectModel(context, settings.buffer, false)
+       const usage: SessionUsage.Recorded[] = []
+       const fiber = yield* summarize({ reason: "auto", context: model.context }, model.cap, settings.keep, {
+@@ -1007,6 +1057,8 @@ export const node = makeLocationNode({
+     Job.node,
+     aiClient,
+     Model.node,
++    ModelResolver.node,
++    PluginHooks.node,
+     SessionModelRequest.node,
+     SessionRunnerModel.node,
+     SessionStore.node,
+diff --git a/packages/core/src/session/message-page.ts b/packages/core/src/session/message-page.ts
+new file mode 100644
+index 0000000..6efa21a
+--- /dev/null
++++ b/packages/core/src/session/message-page.ts
+@@ -0,0 +1,53 @@
++export * as SessionMessagePage from "./message-page.js"
++
++import { Effect, Option, Schema } from "effect"
++import { SessionMessage } from "./message.js"
++import type { SessionStore } from "./store.js"
++
++export class InvalidCursorError extends Schema.TaggedError<InvalidCursorError>()(
++  "SessionMessagePage.InvalidCursorError",
++  { message: Schema.String },
++) {}
++
++const Cursor = Schema.Struct({
++  id: SessionMessage.ID,
++  order: Schema.Union([Schema.Literal("asc"), Schema.Literal("desc")]),
++  direction: Schema.Union([Schema.Literal("previous"), Schema.Literal("next")]),
++})
++
++const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(Cursor))
++
++export const input = Effect.fnUntraced(function* (
++  query: Omit<SessionStore.MessagesInput, "cursor"> & { readonly cursor?: string },
++) {
++  if (query.cursor && query.order !== undefined)
++    return yield* new InvalidCursorError({ message: "Cursor cannot be combined with order" })
++  const decoded = query.cursor
++    ? (Option.getOrUndefined(decodeCursor(Buffer.from(query.cursor, "base64url").toString("utf8"))) ??
++      (yield* new InvalidCursorError({ message: "Invalid cursor" })))
++    : undefined
++  return {
++    sessionID: query.sessionID,
++    limit: query.limit ?? 50,
++    order: decoded?.order ?? query.order ?? "desc",
++    type: query.type,
++    cursor: decoded ? { id: decoded.id, direction: decoded.direction } : undefined,
++  }
++})
++
++export function output<Message extends { readonly id: SessionMessage.ID }>(
++  messages: ReadonlyArray<Message>,
++  order: "asc" | "desc",
++) {
++  const encode = (message: Message, direction: "previous" | "next") =>
++    Buffer.from(JSON.stringify({ id: message.id, order, direction })).toString("base64url")
++  const first = messages[0]
++  const last = messages.at(-1)
++  return {
++    data: messages,
++    cursor: {
++      previous: first ? encode(first, "previous") : undefined,
++      next: last ? encode(last, "next") : undefined,
++    },
++  }
++}
+diff --git a/packages/core/src/session/run-coordinator.ts b/packages/core/src/session/run-coordinator.ts
+index 814781e..cb3111f 100644
+--- a/packages/core/src/session/run-coordinator.ts
++++ b/packages/core/src/session/run-coordinator.ts
+@@ -2,6 +2,7 @@ export * as SessionRunCoordinator from "./run-coordinator.js"
+ 
+ import { withoutParentSpan } from "@opencode/util/observability/tracing"
+ import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect"
++import { withIdleSleep } from "../idle-sleep.js"
+ import type { Promotable } from "./inbox.js"
+ 
+ /** Serializes execution for each key while allowing different keys to run concurrently. */
+@@ -106,6 +107,7 @@ export const make = <Key, E, Reason = never>(options: {
+           Effect.onExit((exit) => Effect.sync(() => settle(key, execution, exit))),
+           Effect.exit,
+           Effect.asVoid,
++          withIdleSleep,
+         ),
+       )
+       return execution
+diff --git a/packages/core/src/session/runner/llm.ts b/packages/core/src/session/runner/llm.ts
+index 13a7e05..a7ea46c 100644
+--- a/packages/core/src/session/runner/llm.ts
++++ b/packages/core/src/session/runner/llm.ts
+@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
+ 
+ import { Message } from "@opencode/ai/effect"
+ import { and, desc, eq, inArray, sql } from "drizzle-orm"
+-import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
++import { Cause, DateTime, Effect, Exit, FiberMap, Layer } from "effect"
+ import { Database } from "../../database/database.js"
+ import { Bus } from "../../bus.js"
+ import { CodeModeAgents } from "../../codemode/agents.js"
+@@ -43,8 +43,39 @@ import { MAX_STEPS_PROMPT } from "./max-steps.js"
+ const CONTINUE_AFTER_OUTPUT_LIMIT =
+   "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
+ 
++const CHECK_COMPLETION =
++  "BEST completion check: Before delivering, compare the current mandate with the latest checklist and actual evidence. " +
++  "Finish any remaining authorized work now and verify only affected requirements. Integrate completed child work and remove only your own confirmed disposable files. " +
++  "Do not repeat valid checks, retry denied actions, or treat a checklist item as authorization. When blocked, finish independent work and report the specific remaining blocker."
++
+ type DrainInput = Parameters<Interface["drain"]>[0]
+ 
++function openChecklist(loaded: SessionContext.Loaded) {
++  const busy = loaded.session.time.busy
++  if (!busy || loaded.session.parentID || loaded.agent.id !== "build") return false
++  const started = DateTime.toEpochMillis(busy)
++  let open: boolean | undefined
++  for (let index = loaded.messages.length - 1; index >= 0; index--) {
++    const message = loaded.messages[index]
++    if (!message) continue
++    if (message.type === "synthetic" && message.metadata?.source === "goal") return false
++    if (message.type === "user") return open === true && message.metadata?.source !== "goal"
++    if (open !== undefined || message.type !== "assistant" || message.agent !== "build"
++      || DateTime.toEpochMillis(message.time.created) < started) continue
++    const update = message.content.findLast((part) =>
++      part.type === "tool" && part.name === "todowrite" && part.state.status === "completed",
++    )
++    if (update?.type !== "tool" || update.state.status !== "completed") continue
++    const todos = update.state.metadata?.todos
++    open = Array.isArray(todos) && todos.some((todo: unknown) =>
++      typeof todo === "object" && todo !== null && "status" in todo
++      && (todo.status === "pending" || todo.status === "in_progress"),
++    )
++  }
++  // If compaction removed the mandate, the remaining checklist is not enough.
++  return false
++}
++
+ const layer = Layer.effect(
+   Service,
+   Effect.gen(function* () {
+@@ -76,6 +107,9 @@ const layer = Layer.effect(
+       // that step, which records the next position, before the next handoff can happen.
+       let step = at._tag === "Continue" ? at.step : 1
+       let entering = true
++      let completionChecked = at._tag !== "Fresh"
++      let completionReady = false
++      let completionReminder = false
+       if (at._tag === "Fresh" && !at.forced) {
+         const pending = yield* SessionInbox.boundary(db, sessionID, reach(at, entering, promotable))
+         if (pending._tag === "Empty" || pending._tag === "Parked") return DrainResult.Complete()
+@@ -122,7 +156,7 @@ const layer = Layer.effect(
+                 pending._tag === "Control"
+                   ? pending.item.delivery === "steer"
+                   : pending._tag === "Promote" && pending.items[0].delivery === "steer"
+-              if (at._tag !== "Continue" && !steered) {
++              if (at._tag !== "Continue" && !completionReady && !steered) {
+                 entering = true
+                 step = 1
+               }
+@@ -181,14 +215,16 @@ const layer = Layer.effect(
+               if ((at._tag === "BetweenTurns" || (at._tag === "Fresh" && !at.forced)) && pending._tag !== "Promote") {
+                 // Control-only drains such as a manual compaction never ran the model, so they skip the hook.
+                 if (pending._tag === "Parked" || at._tag !== "BetweenTurns") return DrainResult.Complete()
++                const background = yield* restore(SessionBackground.outstanding(jobs, store, sessionID))
++                if (completionReady && !background.some((work) => work.sessionID === sessionID)) {
++                  completionChecked = true
++                  completionReady = false
++                  completionReminder = true
++                  at = { _tag: "Continue", step }
++                  continue
++                }
+                 // The Session would go idle; a plugin may admit input to keep this execution working.
+-                yield* restore(
+-                  SessionBackground.outstanding(jobs, store, sessionID).pipe(
+-                    Effect.flatMap((background) =>
+-                      hooks.trigger("session", "experimental.idle", { sessionID, background }),
+-                    ),
+-                  ),
+-                )
++                yield* restore(hooks.trigger("session", "experimental.idle", { sessionID, background }))
+                 if (!(yield* SessionInbox.has(db, sessionID, "input"))) return DrainResult.Complete()
+                 continue
+               }
+@@ -206,7 +242,10 @@ const layer = Layer.effect(
+                     yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
+                       onlyIfMissing: true,
+                     })
+-                  if (promoted > 0) step = 1
++                  if (promoted > 0) {
++                    step = 1
++                    completionReminder = false
++                  }
+                   return { _tag: "Ready" as const, context: yield* context.load(selected) }
+                 }),
+               )
+@@ -219,9 +258,14 @@ const layer = Layer.effect(
+       while (true) {
+         const next = yield* advanceToStep()
+         if (next._tag !== "Ready") return next
+-        const continuing = yield* runStep(next.context, step, input.interruption)
++        const result = yield* runStep(next.context, step, input.interruption, {
++          check: !completionChecked && process.env.OPENCODE_TEAM_BEST_COMPLETION === "1",
++          remind: completionReminder,
++        })
++        completionReady = result === "check"
++        completionReminder = false
+         step++
+-        at = continuing ? { _tag: "Continue", step } : { _tag: "BetweenTurns" }
++        at = result === "continue" ? { _tag: "Continue", step } : { _tag: "BetweenTurns" }
+         entering = false
+       }
+     })
+@@ -240,6 +284,7 @@ const layer = Layer.effect(
+       first: SessionContext.Loaded,
+       step: number,
+       interruption: DrainInput["interruption"],
++      completion: { readonly check: boolean; readonly remind: boolean },
+     ) {
+       const sessionID = first.session.id
+       let assistantMessageID = SessionMessage.ID.create()
+@@ -252,6 +297,8 @@ const layer = Layer.effect(
+         // Reuse boundary preparation once; retries refresh context without delivering more input.
+         const loaded = initial ?? (yield* prepareContext(sessionID).pipe(Effect.flatMap(context.load)))
+         initial = undefined
++        // A fresh load (including after compaction) may no longer contain the current checklist.
++        if (completion.remind && !openChecklist(loaded)) return "idle" as const
+         const estimate = SessionCompaction.estimatePrompt(loaded)
+         const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
+         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
+@@ -274,7 +321,7 @@ const layer = Layer.effect(
+             agent: loaded.agent.id,
+             model: loaded.model,
+             tools: loaded.tools,
+-            system: transcript.system,
++            system: completion.remind ? [...transcript.system, { type: "text", text: CHECK_COMPLETION }] : transcript.system,
+             messages: stepLimitReached
+               ? [...transcript.messages, Message.assistant(MAX_STEPS_PROMPT)]
+               : transcript.messages,
+@@ -303,6 +350,7 @@ const layer = Layer.effect(
+         const outcome = yield* steps
+           .attempt({
+             isLocationClosed: lifecycle.isClosed,
++            inspectStop: completion.check,
+             interruption,
+             handoffPrepared: pty.handoffPrepared,
+             sessionID,
+@@ -343,7 +391,13 @@ const layer = Layer.effect(
+               yield* compaction.precompute(
+                 store.context(sessionID).pipe(Effect.map((messages) => ({ ...loaded, messages }))),
+               )
+-            return outcome.needsContinuation
++            if (outcome.needsContinuation) return "continue" as const
++            if (
++              completion.check && outcome.stopped &&
++              (loaded.agent.info.steps === undefined || step + 1 < loaded.agent.info.steps) &&
++              openChecklist(loaded)
++            ) return "check" as const
++            return "idle" as const
+           }),
+           Retry: Effect.fnUntraced(function* (outcome) {
+             retryAttempt = outcome.decision.attempt
+@@ -381,7 +435,7 @@ const layer = Layer.effect(
+                   message: "Response still truncated after two output token limit continuations",
+                 },
+               })
+-            if (outcome.needsContinuation) return true
++             if (outcome.needsContinuation) return "continue" as const
+             yield* bus.publish(SessionEvent.Synthetic, { sessionID, text: CONTINUE_AFTER_OUTPUT_LIMIT })
+             assistantMessageID = SessionMessage.ID.create()
+           }),
+diff --git a/packages/core/src/session/runner/model.ts b/packages/core/src/session/runner/model.ts
+index c725cba..ea2c11e 100644
+--- a/packages/core/src/session/runner/model.ts
++++ b/packages/core/src/session/runner/model.ts
+@@ -114,15 +114,22 @@ const layer = Layer.effect(
+           id: selected.info.id,
+           ...(selected.variant === undefined ? {} : { variant: selected.variant }),
+         })
+-        const model = (yield* hooks.trigger("session", "experimental.model.resolve", {
++        const providerSwitch = request.kind === "primary" && request.agent === "build" ? { allowed: false } : undefined
++        const resolvedRef = yield* hooks.trigger("session", "experimental.model.resolve", {
+           sessionID: session.id,
+           agent: request.agent,
+           kind: request.kind,
+           model: ref,
+-        })).model
++          ...(providerSwitch && { providerSwitch }),
++        })
++        const { model } = resolvedRef
+         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
+           return yield* resolver.resolveModel(selected.info, selected.variant)
+-        // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
++        if (model.providerID !== ref.providerID && providerSwitch && resolvedRef.providerSwitch?.allowed === true) {
++          const info = (yield* available()).find((info) => info.providerID === model.providerID && info.id === model.id)
++          if (info) return yield* resolver.resolveModel(info, model.variant)
++        }
++        // Normal routing remains same-provider, including hidden router models.
+         const resolved = model.providerID === ref.providerID ? yield* resolver.resolve(model) : undefined
+         if (resolved) return resolved
+         return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
+diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
+index 369b906..946a286 100644
+--- a/packages/core/src/session/runner/step.ts
++++ b/packages/core/src/session/runner/step.ts
+@@ -29,7 +29,7 @@ import { createStreamEventPublisher } from "./publish-stream-event.js"
+ import { SessionRunnerRetry } from "./retry.js"
+ 
+ export type Outcome = Data.TaggedEnum<{
+-  Completed: { readonly needsContinuation: boolean }
++  Completed: { readonly needsContinuation: boolean; readonly stopped?: boolean }
+   Retry: {
+     readonly error: SessionError.Error
+     readonly decision: SessionRunnerRetry.Decision
+@@ -43,6 +43,7 @@ export const Outcome = Data.taggedEnum<Outcome>()
+ 
+ interface Input {
+   readonly isLocationClosed: () => boolean
++  readonly inspectStop?: boolean
+   /** Why the execution is being interrupted, once it is: `"user"` when someone stopped it. */
+   readonly interruption?: () => "user" | "shutdown" | undefined
+   /** Whether this server is handing its process daemon over to the next one (see `PersistentPty.handoffPrepared`). */
+@@ -343,7 +344,10 @@ export const make = Effect.gen(function* () {
+         const needsContinuation =
+           !endsTurn && input.prepared.request.toolChoice?.type !== "none" && record.needsContinuation
+         if (record.finish?.finish === "length") return Outcome.OutputLimit({ needsContinuation })
+-        return Outcome.Completed({ needsContinuation })
++        return Outcome.Completed({
++          needsContinuation,
++          ...(input.inspectStop && !endsTurn && record.finish?.finish === "stop" ? { stopped: true } : {}),
++        })
+       }),
+     )
+   }, Effect.scoped)
+diff --git a/packages/core/src/session/session.ts b/packages/core/src/session/session.ts
+index 66ae063..4684ffd 100644
+--- a/packages/core/src/session/session.ts
++++ b/packages/core/src/session/session.ts
+@@ -9,6 +9,7 @@ import { FSUtil } from "@opencode/util/fs-util"
+ import { Bus } from "../bus.js"
+ import { CodeModeAgents } from "../codemode/agents.js"
+ import { Database } from "../database/database.js"
++import { withIdleSleep } from "../idle-sleep.js"
+ import { Instance } from "../instance/service.js"
+ import { ShellResult } from "../shell/result.js"
+ import type { Skill } from "../skill.js"
+@@ -249,7 +250,7 @@ export const make = Effect.fn("Session.make")(function* () {
+         Effect.catchTag("Session.NotFoundError", () => Effect.void),
+         Effect.orDie,
+       )
+-    }).pipe(Effect.forkIn(scope, { startImmediately: true }))
++    }).pipe(withIdleSleep, Effect.forkIn(scope, { startImmediately: true }))
+     yield* Fiber.join(running)
+   })
+   const skill = Effect.fn("Session.skill")(function* (
+diff --git a/packages/core/test/plugin/fixture.ts b/packages/core/test/plugin/fixture.ts
+index 695727b..a96f31f 100644
+--- a/packages/core/test/plugin/fixture.ts
++++ b/packages/core/test/plugin/fixture.ts
+@@ -37,6 +37,7 @@ import { PushList } from "@opencode/core/push/list"
+ import { PushSender } from "@opencode/core/push/sender"
+ import { Session } from "@opencode/core/session"
+ import { SessionInbox } from "@opencode/core/session/inbox"
++import { SessionTransfer } from "@opencode/core/session/transfer"
+ import { SharedCache } from "@opencode/core/shared-cache"
+ import { InstructionEntry } from "@opencode/core/session/instruction-entry"
+ import { PersistentPty } from "@opencode/core/persistent-pty"
+@@ -146,6 +147,7 @@ export const makePluginTestLayer = (
+       Machines.node,
+       Mcp.node,
+       SessionInbox.node,
++      SessionTransfer.node,
+       Session.node,
+       SharedCache.node,
+       InstructionEntry.node,
+diff --git a/packages/core/test/plugin/host.ts b/packages/core/test/plugin/host.ts
+index a001d62..68fa98d 100644
+--- a/packages/core/test/plugin/host.ts
++++ b/packages/core/test/plugin/host.ts
+@@ -69,6 +69,8 @@ export function host(overrides: Overrides = {}): Plugin.Context {
+     },
+     event: { subscribe: events(overrides.event?.subscribe ?? (() => Stream.empty)) },
+     experimental: overrides.experimental ?? {
++      job: { list: () => Effect.die("unused experimental.job.list") },
++      sessionImport: () => Effect.die("unused experimental.sessionImport"),
+       terminal: {
+         read: () => Effect.die("unused experimental.terminal.read"),
+       },
+@@ -126,6 +128,7 @@ export function host(overrides: Overrides = {}): Plugin.Context {
+       transform: () => Effect.die("unused mcp.transform"),
+       reload: () => Effect.die("unused mcp.reload"),
+     },
++    message: overrides.message ?? { list: () => Effect.die("unused message.list") },
+     permission: overrides.permission ?? {
+       hook: () => Effect.die("unused permission.hook"),
+       list: () => Effect.die("unused permission.list"),
+@@ -189,6 +192,7 @@ export function host(overrides: Overrides = {}): Plugin.Context {
+     session: {
+       hook: overrides.session?.hook ?? (() => Effect.die("unused session.hook")),
+       list: overrides.session?.list ?? (() => Effect.die("unused session.list")),
++      active: overrides.session?.active ?? (() => Effect.die("unused session.active")),
+       create: overrides.session?.create ?? (() => Effect.die("unused session.create")),
+       get: overrides.session?.get ?? (() => Effect.die("unused session.get")),
+       remove: overrides.session?.remove ?? (() => Effect.die("unused session.remove")),
+diff --git a/packages/core/test/plugin/session-list.test.ts b/packages/core/test/plugin/session-list.test.ts
+index a5321e7..073c06f 100644
+--- a/packages/core/test/plugin/session-list.test.ts
++++ b/packages/core/test/plugin/session-list.test.ts
+@@ -50,3 +50,41 @@ it.live("Promise plugins list sessions and follow cursors", () =>
+     }).effect(context)
+   }),
+ )
++
++it.live("Promise plugins import and page a projected transcript without starting execution", () =>
++  Effect.gen(function* () {
++    const plugins = yield* Plugin.Service
++    const context = yield* PluginHost.make(plugins, "test")
++    yield* PluginPromise.fromPromise({
++      id: "test.session-transcript",
++      async setup(ctx) {
++        const template = await ctx.session.create({ title: "Transcript template" })
++        const sessionID = Session.ID.create()
++        const location = { directory: ctx.location.directory }
++        const messages = [
++          { id: "msg_first", type: "user", text: "First", time: { created: 3 } },
++          { id: "msg_notice", type: "synthetic", text: "Background notice", time: { created: 2 } },
++          { id: "msg_last", type: "user", text: "Last", time: { created: 1 } },
++        ] as const
++        const input = { info: { ...template, id: sessionID }, messages, location }
++        const imported = await ctx.experimental.sessionImport(input)
++        expect(imported.id).toBe(sessionID)
++        expect(imported.location).toEqual(location)
++        expect((await ctx.session.active())[sessionID]).toBeUndefined()
++        expect(await ctx.experimental.job.list({ sessionID, descendants: true })).toEqual([])
++        await expect(ctx.experimental.sessionImport(input)).rejects.toThrow()
++
++        const filter = { sessionID, limit: 1, type: "user" } as const
++        const first = await ctx.message.list({ ...filter, order: "asc" })
++        expect(first.data).toEqual([messages[0]])
++        if (!first.cursor.next) throw new Error("Expected a next cursor")
++        const second = await ctx.message.list({ ...filter, cursor: first.cursor.next })
++        expect(second.data).toEqual([messages[2]])
++        if (!second.cursor.previous) throw new Error("Expected a previous cursor")
++        expect(await ctx.message.list({ ...filter, cursor: second.cursor.previous })).toEqual(first)
++        await expect(ctx.message.list({ ...filter, cursor: first.cursor.next, order: "asc" })).rejects.toThrow()
++        await expect(ctx.message.list({ ...filter, cursor: "invalid" })).rejects.toThrow()
++      },
++    }).effect(context)
++  }),
++)
+diff --git a/packages/plugin/src/effect/plugin.ts b/packages/plugin/src/effect/plugin.ts
+index 59bec2d..31f34d2 100644
+--- a/packages/plugin/src/effect/plugin.ts
++++ b/packages/plugin/src/effect/plugin.ts
+@@ -1,4 +1,11 @@
+-import type { CredentialApi, ExperimentalApi, ExperimentalGenerateApi, PluginApi } from "@opencode/client/effect/api"
++import type {
++  CredentialApi,
++  ExperimentalApi,
++  ExperimentalGenerateApi,
++  ExperimentalSessionApi,
++  MessageApi,
++  PluginApi,
++} from "@opencode/client/effect/api"
+ import type { Location } from "@opencode/schema/location"
+ import type { Effect, Scope } from "effect"
+ import type { PluginOptions } from "../options.js"
+@@ -35,6 +42,9 @@ export interface Context {
+   readonly credential: Pick<CredentialApi<unknown>, "activate">
+   readonly event: EventDomain
+   readonly experimental: {
++    readonly job: Pick<ExperimentalApi<unknown>["job"], "list">
++    /** Import a projected transcript without starting a session execution. */
++    readonly sessionImport: ExperimentalSessionApi<unknown>["import"]
+     readonly terminal: Pick<ExperimentalApi<unknown>["persistentPty"], "read">
+     /** Stateless generation with a model and a prompt: no session, history or tools. Video jobs are server-only for now. */
+     readonly generate: Omit<ExperimentalGenerateApi<unknown>, "video">
+@@ -46,6 +56,7 @@ export interface Context {
+   }
+   readonly integration: IntegrationDomain
+   readonly mcp: MCPDomain
++  readonly message: MessageApi<unknown>
+   readonly model: ModelDomain
+   /** @deprecated Use `experimental.generate.text`. */
+   readonly generate: Pick<ExperimentalGenerateApi<unknown>, "text">
+diff --git a/packages/plugin/src/effect/session.ts b/packages/plugin/src/effect/session.ts
+index c830df2..31d061e 100644
+--- a/packages/plugin/src/effect/session.ts
++++ b/packages/plugin/src/effect/session.ts
+@@ -79,6 +79,18 @@ export interface SessionModelResolve {
+   readonly agent: Agent.ID
+   readonly kind: SessionRequestKind
+   model: Model.Ref
++  /** Provided only for Team Build primary requests. Explicitly admit a different enabled provider before dispatch. */
++  readonly providerSwitch?: { allowed: boolean }
++}
++
++/** Selects a provider only for compaction. A reservation is owned until release is called. */
++export interface SessionCompactionModelResolve {
++  readonly sessionID: Session.ID
++  readonly background: boolean
++  model: Model.Ref
++  defer?: boolean
++  denied?: string
++  release?: () => Promise<void>
+ }
+ 
+ export interface SessionModelRequest {
+@@ -213,6 +225,7 @@ export interface SessionHooks {
+   readonly generate: SessionGenerate
+   readonly title: SessionTitle
+   readonly "experimental.model.resolve": SessionModelResolve
++  readonly "experimental.compaction.model.resolve": SessionCompactionModelResolve
+   readonly "model.request": SessionModelRequest
+   readonly "http.request": SessionHttpRequest
+   readonly "http.response": SessionHttpResponse
+@@ -226,6 +239,7 @@ export interface SessionHooks {
+ export type SessionDomain = Pick<
+   SessionApi<unknown>,
+   | "list"
++  | "active"
+   | "create"
+   | "get"
+   | "remove"
+diff --git a/packages/plugin/src/promise/adapter.ts b/packages/plugin/src/promise/adapter.ts
+index cd47498..fbf30dd 100644
+--- a/packages/plugin/src/promise/adapter.ts
++++ b/packages/plugin/src/promise/adapter.ts
+@@ -231,6 +231,7 @@ export function fromPromise(plugin: Plugin) {
+         const GenerateEndpoints = ClientApi.groups["server.generate"].endpoints
+         const IntegrationEndpoints = ClientApi.groups["server.integration"].endpoints
+         const McpEndpoints = ClientApi.groups["server.mcp"].endpoints
++        const MessageEndpoints = ClientApi.groups["server.message"].endpoints
+         const ModelEndpoints = ClientApi.groups["server.model"].endpoints
+         const PluginEndpoints = ClientApi.groups["server.plugin"].endpoints
+         const PermissionEndpoints = ClientApi.groups["server.permission"].endpoints
+@@ -383,6 +384,10 @@ export function fromPromise(plugin: Plugin) {
+               ),
+           },
+           experimental: {
++            job: {
++              list: adaptApiMethod(ExperimentalEndpoints["job.list"], host.experimental.job.list),
++            },
++            sessionImport: adaptApiMethod(SessionEndpoints["session.import"], host.experimental.sessionImport),
+             terminal: {
+               read: adaptApiMethod(ExperimentalEndpoints["persistentPty.read"], host.experimental.terminal.read),
+             },
+@@ -436,6 +441,9 @@ export function fromPromise(plugin: Plugin) {
+           generate: {
+             text: adaptApiMethod(GenerateEndpoints["generate.text"], host.generate.text),
+           },
++          message: {
++            list: adaptApiMethod(MessageEndpoints["session.messages"], host.message.list),
++          },
+           model: {
+             list: adaptApiMethod(ModelEndpoints["model.list"], host.model.list),
+             default: adaptApiMethod(ModelEndpoints["model.default"], host.model.default),
+@@ -697,6 +705,7 @@ export function fromPromise(plugin: Plugin) {
+                 host.session.hook(name, (event) => Effect.promise(() => Promise.resolve(callback(event))), options),
+               ),
+             list: adaptApiMethod(SessionEndpoints["session.list"], host.session.list),
++            active: adaptApiMethod(SessionEndpoints["session.active"], host.session.active),
+             create: adaptApiMethod(SessionEndpoints["session.create"], host.session.create),
+             get: adaptApiMethod(SessionEndpoints["session.get"], host.session.get),
+             remove: adaptApiMethod(SessionEndpoints["session.remove"], host.session.remove),
+diff --git a/packages/plugin/src/promise/plugin.ts b/packages/plugin/src/promise/plugin.ts
+index d1b2a10..d212e3b 100644
+--- a/packages/plugin/src/promise/plugin.ts
++++ b/packages/plugin/src/promise/plugin.ts
+@@ -35,6 +35,9 @@ export interface Context {
+   readonly credential: Pick<CredentialApi, "activate">
+   readonly event: EventDomain
+   readonly experimental: {
++    readonly job: Pick<OpenCodeClient["experimental"]["job"], "list">
++    /** Import a projected transcript without starting a session execution. */
++    readonly sessionImport: OpenCodeClient["experimental"]["session"]["import"]
+     readonly terminal: Pick<OpenCodeClient["experimental"]["persistentPty"], "read">
+     /** Stateless generation with a model and a prompt: no session, history or tools. Video jobs are server-only for now. */
+     readonly generate: Omit<ExperimentalGenerateApi, "video">
+@@ -46,6 +49,7 @@ export interface Context {
+   }
+   readonly integration: IntegrationDomain
+   readonly mcp: MCPDomain
++  readonly message: OpenCodeClient["message"]
+   readonly model: ModelDomain
+   /** @deprecated Use `experimental.generate.text`. */
+   readonly generate: Pick<ExperimentalGenerateApi, "text">
+diff --git a/packages/plugin/src/promise/session.ts b/packages/plugin/src/promise/session.ts
+index 55e73e3..3b37a01 100644
+--- a/packages/plugin/src/promise/session.ts
++++ b/packages/plugin/src/promise/session.ts
+@@ -79,6 +79,18 @@ export interface SessionModelResolve {
+   readonly agent: Agent.ID
+   readonly kind: SessionRequestKind
+   model: Model.Ref
++  /** Provided only for Team Build primary requests. Explicitly admit a different enabled provider before dispatch. */
++  readonly providerSwitch?: { allowed: boolean }
++}
++
++/** Selects a provider only for compaction. A reservation is owned until release is called. */
++export interface SessionCompactionModelResolve {
++  readonly sessionID: Session.ID
++  readonly background: boolean
++  model: Model.Ref
++  defer?: boolean
++  denied?: string
++  release?: () => Promise<void>
+ }
+ 
+ export interface SessionModelRequest {
+@@ -213,6 +225,7 @@ export interface SessionHooks {
+   readonly generate: SessionGenerate
+   readonly title: SessionTitle
+   readonly "experimental.model.resolve": SessionModelResolve
++  readonly "experimental.compaction.model.resolve": SessionCompactionModelResolve
+   readonly "model.request": SessionModelRequest
+   readonly "http.request": SessionHttpRequest
+   readonly "http.response": SessionHttpResponse
+@@ -226,6 +239,7 @@ export interface SessionHooks {
+ export type SessionDomain = Pick<
+   SessionApi,
+   | "list"
++  | "active"
+   | "create"
+   | "get"
+   | "remove"
+diff --git a/packages/plugin/src/tui/context.ts b/packages/plugin/src/tui/context.ts
+index 25aa65a..60716ff 100644
+--- a/packages/plugin/src/tui/context.ts
++++ b/packages/plugin/src/tui/context.ts
+@@ -492,7 +492,19 @@ export interface Keymap {
+   }
+ }
+ 
++export type PromptSubmit = Readonly<{
++  sessionID: string
++  text: string
++  delivery: "steer" | "queue"
++  revertMessageID?: string
++}>
++export type PromptSubmitHook = (draft: PromptSubmit) => boolean | Promise<boolean>
++
+ export interface UI {
++  readonly prompt: {
++    /** Decide before submitting a text draft to an existing session. False leaves the composer untouched. */
++    beforeSubmit(hook: PromptSubmitHook): () => void
++  }
+   readonly dialog: Dialog
+   readonly toast: Toast
+   readonly format: {
+diff --git a/packages/server/src/handlers/message.ts b/packages/server/src/handlers/message.ts
+index 7739ae9..76b38c1 100644
+--- a/packages/server/src/handlers/message.ts
++++ b/packages/server/src/handlers/message.ts
+@@ -1,6 +1,6 @@
+-import { SessionMessage } from "@opencode/core/session/message"
++import { SessionMessagePage } from "@opencode/core/session/message-page"
+ import { Session } from "@opencode/core/session"
+-import { Effect, Option, Schema } from "effect"
++import { Effect } from "effect"
+ import { HttpServerResponse } from "effect/http"
+ import { HttpApiBuilder } from "effect/http-api"
+ import { Api } from "../api"
+@@ -9,25 +9,6 @@ import { InvalidCursorError } from "@opencode/protocol/errors"
+ import { SessionMediaMessagesResponse } from "@opencode/protocol/groups/message"
+ import { failedMessageDecode, missingSession } from "./session-error"
+ 
+-const DefaultMessagesLimit = 50
+-
+-const Cursor = Schema.Struct({
+-  id: SessionMessage.ID,
+-  order: Schema.Union([Schema.Literal("asc"), Schema.Literal("desc")]),
+-  direction: Schema.Union([Schema.Literal("previous"), Schema.Literal("next")]),
+-})
+-
+-const decodeCursor = Schema.decodeUnknownOption(Schema.fromJsonString(Cursor))
+-
+-const cursor = {
+-  encode(message: { readonly id: SessionMessage.ID }, order: "asc" | "desc", direction: "previous" | "next") {
+-    return Buffer.from(JSON.stringify({ id: message.id, order, direction })).toString("base64url")
+-  },
+-  decode(input: string) {
+-    return decodeCursor(Buffer.from(input, "base64url").toString("utf8"))
+-  },
+-}
+-
+ export const MessageHandler = HttpApiBuilder.group(Api, "server.message", (handlers) =>
+   Effect.gen(function* () {
+     const session = yield* Session.Service
+@@ -35,31 +16,9 @@ export const MessageHandler = HttpApiBuilder.group(Api, "server.message", (handl
+     return handlers.handle(
+       "session.messages",
+       Effect.fnUntraced(function* (ctx) {
+-        if (ctx.query.cursor && ctx.query.order !== undefined)
+-          return yield* new InvalidCursorError({ message: "Cursor cannot be combined with order" })
+-        const decoded = ctx.query.cursor
+-          ? (Option.getOrUndefined(cursor.decode(ctx.query.cursor)) ??
+-            (yield* new InvalidCursorError({ message: "Invalid cursor" })))
+-          : undefined
+-        const order = decoded?.order ?? ctx.query.order ?? "desc"
+-        const input = {
+-          sessionID: ctx.params.sessionID,
+-          limit: ctx.query.limit ?? DefaultMessagesLimit,
+-          order,
+-          type: ctx.query.type,
+-          cursor: decoded ? { id: decoded.id, direction: decoded.direction } : undefined,
+-        }
+-        const page = <Message extends { readonly id: SessionMessage.ID }>(messages: ReadonlyArray<Message>) => {
+-          const first = messages[0]
+-          const last = messages.at(-1)
+-          return {
+-            data: messages,
+-            cursor: {
+-              previous: first ? cursor.encode(first, order, "previous") : undefined,
+-              next: last ? cursor.encode(last, order, "next") : undefined,
+-            },
+-          }
+-        }
++        const input = yield* SessionMessagePage.input({ ...ctx.query, sessionID: ctx.params.sessionID }).pipe(
++          Effect.mapError((error) => new InvalidCursorError({ message: error.message })),
++        )
+         if (wantsMediaRefs(ctx.request)) {
+           const messages = yield* session
+             .messagesWithRefs(input)
+@@ -67,7 +26,9 @@ export const MessageHandler = HttpApiBuilder.group(Api, "server.message", (handl
+               Effect.catchTag("Session.NotFoundError", missingSession),
+               Effect.catchTag("Session.MessageDecodeError", failedMessageDecode),
+             )
+-          return yield* HttpServerResponse.schemaJson(SessionMediaMessagesResponse)(page(messages)).pipe(Effect.orDie)
++          return yield* HttpServerResponse.schemaJson(SessionMediaMessagesResponse)(
++            SessionMessagePage.output(messages, input.order),
++          ).pipe(Effect.orDie)
+         }
+         const messages = yield* session
+           .messages(input)
+@@ -75,7 +36,7 @@ export const MessageHandler = HttpApiBuilder.group(Api, "server.message", (handl
+             Effect.catchTag("Session.NotFoundError", missingSession),
+             Effect.catchTag("Session.MessageDecodeError", failedMessageDecode),
+           )
+-        return page(messages)
++        return SessionMessagePage.output(messages, input.order)
+       }),
+     )
+   }),
+diff --git a/packages/tui/src/component/prompt/autocomplete.tsx b/packages/tui/src/component/prompt/autocomplete.tsx
+index c3c11bf..0b34564 100644
+--- a/packages/tui/src/component/prompt/autocomplete.tsx
++++ b/packages/tui/src/component/prompt/autocomplete.tsx
+@@ -490,10 +490,10 @@ export function Autocomplete(props: {
+         onSelect: slash.arguments ? () => insertSlash(name) : command.run,
+       }))
+     })
+-    const commandNames = new Set<string>()
++    const localCommands = new Set(results.map((result) => result.display))
+ 
+     for (const serverCommand of data.location.command.list(location.current) ?? []) {
+-      commandNames.add(serverCommand.name)
++      if (localCommands.has(`/${serverCommand.name}`)) continue
+       results.push({
+         display: "/" + serverCommand.name,
+         description: serverCommand.description,
+diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+index 3cf427b..5c2ecda 100644
+--- a/packages/tui/src/component/prompt/index.tsx
++++ b/packages/tui/src/component/prompt/index.tsx
+@@ -11,6 +11,7 @@ import {
+ } from "@opentui/core"
+ import { createEffect, createMemo, onMount, createSignal, onCleanup, on, Show, Switch, Match, For } from "solid-js"
+ import path from "path"
++import { isDeepEqual } from "remeda"
+ import { useLocal } from "../../context/local"
+ import { useTheme, useThemes } from "../../context/theme"
+ import { tint } from "../../theme/color"
+@@ -59,6 +60,7 @@ import { Keymap, type KeymapCommand } from "../../context/keymap"
+ import { useInteractivity } from "../../context/interactivity"
+ import { abbreviateHome } from "../../runtime"
+ import { Slot } from "../../plugin/render"
++import { usePromptSubmitHooks } from "../../plugin/context"
+ import type { SessionInbox } from "@opencode/schema/session-inbox"
+ import {
+   deduplicatePromptImages,
+@@ -201,6 +203,7 @@ export function Prompt(props: PromptProps) {
+   const editor = useEditorContext()
+   const route = useRoute()
+   const promptRef = usePromptRef()
++  const promptSubmitHooks = usePromptSubmitHooks()
+   const sessionTabs = useSessionTabs()
+   const data = useData()
+   const directoryRecents = useDirectoryRecents()
+@@ -1235,13 +1238,42 @@ export function Prompt(props: PromptProps) {
+       return false
+     }
+ 
+-    // Snapshot the composer and clear it synchronously, before the first await.
+-    // Everything below reads the snapshot: text typed while a request is in
+-    // flight lands in the already-empty composer and survives, and prompt
+-    // history records exactly what was submitted instead of the live store
+-    // (which may have absorbed mid-flight typing). Failure paths restore the
+-    // snapshot unless the user has started typing something new.
+     const currentMode = store.mode
++    const targetSessionID = props.sessionID
++    if (trimmed && targetSessionID && currentMode === "normal" && !isCommand && promptSubmitHooks?.size) {
++      // Keep the original composer intact until this exact draft has been accepted.
++      const draft = structuredClone(unwrap(store.prompt))
++      const originalInput = input
++      const hooks = [...promptSubmitHooks]
++      const revertMessageID = data.session.get(targetSessionID)?.revert?.messageID
++      const pendingEditorKey = editorSelectionKey(pendingEditorSelection)
++      const submission = Object.freeze({ sessionID: targetSessionID, text: inputText, delivery, revertMessageID })
++      const unchanged = () =>
++        !disposed &&
++        !disabled() &&
++        !originalInput.isDestroyed &&
++        input === originalInput &&
++        props.sessionID === targetSessionID &&
++        route.data.type === "session" &&
++        route.data.sessionID === targetSessionID &&
++        store.mode === currentMode &&
++        input.plainText === draft.text &&
++        isDeepEqual(unwrap(store.prompt), draft) &&
++        data.session.get(targetSessionID)?.revert?.messageID === revertMessageID &&
++        editorSelectionKey(editor.labelState() === "pending" ? editorContext() : undefined) === pendingEditorKey &&
++        promptSubmitHooks.size === hooks.length &&
++        hooks.every((hook) => promptSubmitHooks.has(hook))
++      try {
++        for (const hook of hooks) {
++          if (await hook(submission) !== true || !unchanged()) return false
++        }
++      } catch {
++        toast.show({ title: "Prompt not sent", message: "A pre-submit check failed. The draft was kept.", variant: "error" })
++        return false
++      }
++    }
++    // After acceptance, snapshot and clear synchronously before network work.
++    // New typing survives in the now-empty composer while the request is in flight.
+     const entry = { ...store.prompt, mode: currentMode }
+     if (trimmed) {
+       resetComposer()
+diff --git a/packages/tui/src/plugin/api.tsx b/packages/tui/src/plugin/api.tsx
+index c79b86a..ae55fa1 100644
+--- a/packages/tui/src/plugin/api.tsx
++++ b/packages/tui/src/plugin/api.tsx
+@@ -18,6 +18,7 @@ import type {
+   Dialog,
+   DialogSelectOptions,
+   Page,
++  PromptSubmitHook,
+   SlotClaim,
+   SlotMap,
+   SlotPath,
+@@ -107,6 +108,7 @@ export function createPluginContext(input: {
+   id: string
+   options: Readonly<Record<string, any>> | undefined
+   owned: Dispose[]
++  promptSubmitHooks?: Set<PromptSubmitHook>
+   registry: Registry
+ }): Context {
+   const host = input.host
+@@ -220,6 +222,17 @@ export function createPluginContext(input: {
+       memory: (key, options) => host.storage.memory(`plugin.${input.id}.${key}`, options),
+     },
+     ui: {
++      prompt: {
++        beforeSubmit(hook) {
++          const callback: PromptSubmitHook = (draft) => hook(draft)
++          input.promptSubmitHooks?.add(callback)
++          const dispose = () => {
++            input.promptSubmitHooks?.delete(callback)
++          }
++          input.owned.push(async () => dispose())
++          return dispose
++        },
++      },
+       dialog: dialogApi,
+       toast: toastApi,
+       format: {
+diff --git a/packages/tui/src/plugin/context.tsx b/packages/tui/src/plugin/context.tsx
+index 610d093..605ed4f 100644
+--- a/packages/tui/src/plugin/context.tsx
++++ b/packages/tui/src/plugin/context.tsx
+@@ -16,7 +16,7 @@ import {
+ import path from "path"
+ import { stat } from "fs/promises"
+ import { fileURLToPath } from "url"
+-import type { Page } from "@opencode/plugin/tui/context"
++import type { Page, PromptSubmitHook } from "@opencode/plugin/tui/context"
+ import { Host } from "@opencode/plugin/host"
+ import { resolveSlots, type Claim } from "./structure"
+ import { createStore, produce, reconcile as reconcileStore, unwrap } from "solid-js/store"
+@@ -83,10 +83,11 @@ type Registration = {
+ type Desired = Pick<Registration, "plugin" | "source" | "target" | "version" | "options"> & { enabled: boolean }
+ type Trace = <T>(stage: string, tags: LogTags, task: () => Promise<T>) => Promise<T>
+ 
+-const PluginContext = createContext<Value>()
++const PluginContext = createContext<Value & { promptSubmitHooks: ReadonlySet<PromptSubmitHook> }>()
+ 
+ export function PluginProvider(props: ParentProps<{ packages: PackageSource; directories: string[] }>) {
+   const host = usePluginHost()
++  const promptSubmitHooks = new Set<PromptSubmitHook>()
+   const log = useLog({ component: "plugin" })
+   const config = useConfig()
+   const lifecycle = useTuiLifecycle()
+@@ -161,6 +162,7 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
+       id,
+       options: item.options,
+       owned,
++      promptSubmitHooks,
+       registry: {
+         has: (kind, name) => Boolean(store.registrations[id]?.[kind][name]),
+         set: (
+@@ -596,6 +598,7 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
+   return (
+     <PluginContext.Provider
+       value={{
++        promptSubmitHooks,
+         ready: () => store.ready,
+         list: () => store.states,
+         server: serverPlugins,
+@@ -755,3 +758,7 @@ export function usePlugin() {
+   if (!value) throw new Error("PluginProvider is missing")
+   return value
+ }
++
++export function usePromptSubmitHooks() {
++  return useContext(PluginContext)?.promptSubmitHooks
++}
+diff --git a/packages/cli/src/commands/handlers/default.ts b/packages/cli/src/commands/handlers/default.ts
+index b0a6d50..386057d 100644
+--- a/packages/cli/src/commands/handlers/default.ts
++++ b/packages/cli/src/commands/handlers/default.ts
+@@ -8,6 +8,7 @@ import { Context, Effect, FileSystem, Option, Queue, Schedule, Semaphore } from
+ import { CliError } from "effect/cli"
+ import { ServerConnection } from "../../services/server-connection"
+ import { Updater } from "../../services/updater"
++import { checkTeamRelease, teamPackageRoot, teamUpdateCommand } from "../../services/team-updater"
+ import { UpdatePreflight } from "../../services/update-preflight"
+ import { Npm } from "@opencode/util/npm"
+ import { OPENCODE_ARTIFACT, OPENCODE_CHANNEL, OPENCODE_HIGHLIGHTS, OPENCODE_VERSION } from "../../version"
+@@ -74,30 +75,35 @@ export default Runtime.handler(Commands, (input) =>
+         catch: (cause) => new Error(errorMessage(cause)),
+       })) !== undefined
+     const updater = yield* Updater.Service
++    const teamRoot = teamPackageRoot
++    const teamCheck = teamRoot ? () => Effect.promise((signal) => checkTeamRelease(teamRoot, signal)) : undefined
+     let installing: string | undefined
+     let latest: Updater.RunResult | undefined
+     const installListeners = new Set<(version: string) => void>()
+     const resultListeners = new Set<(result: Updater.RunResult) => void>()
+     // Background checks, `/update` lookups, and manual installs take turns so two installs never overlap.
+     const checking = yield* Semaphore.make(1)
+-    yield* updater
+-      .run((version) => {
+-        installing = version
+-        installListeners.forEach((notify) => notify(version))
+-      })
+-      .pipe(
+-        Effect.ensuring(Effect.sync(() => (installing = undefined))),
+-        Effect.tap((result) =>
+-          Effect.sync(() => {
+-            if (!result || (result.type === latest?.type && result.version === latest.version)) return
+-            latest = result
+-            resultListeners.forEach((notify) => notify(result))
+-          }),
+-        ),
+-        checking.withPermits(1),
+-        Effect.repeat(Schedule.spaced("10 minutes")),
+-        Effect.forkScoped({ startImmediately: true }),
+-      )
++    const update = (teamCheck
++      ? teamCheck().pipe(Effect.map((result) => (result?.type === "available" ? result : undefined)))
++      : updater.run((version) => {
++          installing = version
++          installListeners.forEach((notify) => notify(version))
++        })
++    ).pipe(
++      Effect.ensuring(Effect.sync(() => (installing = undefined))),
++      Effect.tap((result) =>
++        Effect.sync(() => {
++          if (!result || (result.type === latest?.type && result.version === latest.version)) return
++          latest = result
++          resultListeners.forEach((notify) => notify(result))
++        }),
++      ),
++      checking.withPermits(1),
++    )
++    // The Team tap has a single startup check; only upstream retains its periodic updater.
++    const startupCheck = Effect.asVoid(update)
++    yield* (teamCheck ? startupCheck : startupCheck.pipe(Effect.repeat(Schedule.spaced("10 minutes")), Effect.asVoid))
++      .pipe(Effect.forkScoped({ startImmediately: true }))
+     preflight.loading()
+     const config = yield* Config.Service
+     const npm = yield* Npm.Service
+@@ -139,12 +145,14 @@ export default Runtime.handler(Commands, (input) =>
+       },
+       updater: {
+         remote: requestedServer !== undefined,
++        manualInstall: teamCheck ? teamUpdateCommand : undefined,
+         subscribe: (notify) => {
+           if (latest) notify(latest)
+           resultListeners.add(notify)
+           return () => resultListeners.delete(notify)
+         },
+         check: (signal, notify) => {
++          if (teamCheck) return runPromise(checking.withPermits(1)(teamCheck()), { signal })
+           if (installing) notify(installing)
+           installListeners.add(notify)
+           return runPromise(checking.withPermits(1)(updater.check()), { signal }).finally(() =>
+diff --git a/packages/cli/src/commands/handlers/upgrade.ts b/packages/cli/src/commands/handlers/upgrade.ts
+index b29b593..be05fda 100644
+--- a/packages/cli/src/commands/handlers/upgrade.ts
++++ b/packages/cli/src/commands/handlers/upgrade.ts
+@@ -3,6 +3,7 @@ import { Effect, Option } from "effect"
+ import { Commands } from "../commands"
+ import { Runtime } from "../../framework/runtime"
+ import { Updater } from "../../services/updater"
++import { teamPackageRoot, teamUpdateGuidance } from "../../services/team-updater"
+ import { handlePromptErrors } from "../../ui/prompt"
+ import { OPENCODE_VERSION } from "../../version"
+ import { stripVTControlCharacters } from "node:util"
+@@ -11,6 +12,7 @@ export default Runtime.handler(
+   Commands.commands.upgrade,
+   Effect.fn("cli.upgrade")(
+     function* (input) {
++      if (teamPackageRoot) return yield* Effect.fail(new Error(teamUpdateGuidance))
+       intro("Upgrade")
+       const updater = yield* Updater.Service
+       const method = Option.getOrUndefined(input.method) ?? (yield* updater.method())
+diff --git a/packages/cli/src/services/team-updater.ts b/packages/cli/src/services/team-updater.ts
+new file mode 100644
+index 0000000..8acb56e
+--- /dev/null
++++ b/packages/cli/src/services/team-updater.ts
+@@ -0,0 +1,45 @@
++import { existsSync } from "node:fs"
++import { readFile } from "node:fs/promises"
++import path from "node:path"
++import type { CheckResult } from "./updater"
++import { parseReleaseVersion } from "./updater-action"
++
++const adjacentPackageRoot = path.resolve(path.dirname(process.execPath), "..")
++// Recognize the installed executable even when it is invoked directly.
++export const teamPackageRoot =
++  process.env.OPENCODE_TEAM_PACKAGE_ROOT ||
++  (existsSync(path.join(adjacentPackageRoot, ".requires-session-guard")) ? adjacentPackageRoot : undefined)
++export const teamUpdateCommand = "brew upgrade ThomasDanilo96/opencode-team/opencode-team"
++export const teamUpdateGuidance = `OpenCode Team is Homebrew-managed. Run \`${teamUpdateCommand}\` in your shell.`
++
++export async function checkTeamRelease(root: string, signal: AbortSignal): Promise<CheckResult | undefined> {
++  try {
++    const installed = (await readFile(path.join(root, "VERSION"), "utf8")).trim()
++    if (parseReleaseVersion(installed)?.core !== installed) throw new Error("Invalid Team version")
++    const response = await fetch("https://api.github.com/repos/ThomasDanilo96/homebrew-opencode-team/releases/latest", {
++      headers: { Accept: "application/vnd.github+json" },
++      signal: AbortSignal.any([signal, AbortSignal.timeout(4_000)]),
++    })
++    if (!response.ok) throw new Error(`Release lookup returned HTTP ${response.status}`)
++    const release: unknown = await response.json()
++    if (
++      typeof release !== "object" || release === null ||
++      !("tag_name" in release) || typeof release.tag_name !== "string" ||
++      !("draft" in release) || release.draft !== false ||
++      !("prerelease" in release) || release.prerelease !== false
++    ) return
++    const latest = parseReleaseVersion(release.tag_name)?.core
++    if (!latest || release.tag_name !== `v${latest}`) return
++
++    const currentParts = installed.split(".").map(Number)
++    const latestParts = latest.split(".").map(Number)
++    const changed = latestParts.findIndex((part, i) => part !== currentParts[i])
++    if (changed >= 0 && latestParts[changed] > currentParts[changed]) return { type: "available", version: latest }
++  } catch {
++    if (signal.aborted) return
++    return {
++      type: "unavailable",
++      message: `Could not check for OpenCode Team updates. Run \`${teamUpdateCommand}\` in your shell.`,
++    }
++  }
++}
+diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+index 0c38bab..757292a 100644
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -9,6 +9,7 @@ import path from "node:path"
+ import { stripVTControlCharacters } from "node:util"
+ import { RetainedImage } from "./retained-image"
+ import { action, parseReleaseVersion, type Policy } from "./updater-action"
++import { teamPackageRoot, teamUpdateGuidance } from "./team-updater"
+ import { errorMessage } from "../util/error"
+ 
+ export const methods = ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] as const
+@@ -481,6 +482,7 @@ const make = Effect.gen(function* () {
+   }
+ 
+   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
++    if (teamPackageRoot) return yield* Effect.fail(new Error(teamUpdateGuidance))
+     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
+     const version = input.trim().replace(/^v/, "")
+     const packageName =
+@@ -648,6 +650,7 @@ const make = Effect.gen(function* () {
+   })
+ 
+   const apply = Effect.fn("cli.updater.apply")(function* (version: string) {
++    if (teamPackageRoot) return yield* Effect.fail(new Error(teamUpdateGuidance))
+     if (yield* install(version)) return
+     const error = yield* managed(version)
+     return yield* Effect.fail(
+diff --git a/packages/cli/test/team-updater.test.ts b/packages/cli/test/team-updater.test.ts
+new file mode 100644
+index 0000000..50cb74c
+--- /dev/null
++++ b/packages/cli/test/team-updater.test.ts
+@@ -0,0 +1,42 @@
++import { afterAll, afterEach, expect, spyOn, test } from "bun:test"
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
++import { tmpdir } from "node:os"
++import path from "node:path"
++import { checkTeamRelease, teamUpdateCommand } from "../src/services/team-updater"
++
++const root = mkdtempSync(path.join(tmpdir(), "opencode-team-updater-"))
++const request = spyOn(globalThis, "fetch")
++const signal = new AbortController().signal
++writeFileSync(path.join(root, "VERSION"), "0.3.14\n")
++
++afterEach(() => request.mockReset())
++afterAll(() => {
++  request.mockRestore()
++  rmSync(root, { force: true, recursive: true })
++})
++
++test("reports a newer stable Team release, using a single request to Team's releases", async () => {
++  request.mockResolvedValue(Response.json({ tag_name: "v0.3.15", draft: false, prerelease: false }))
++  expect(await checkTeamRelease(root, signal)).toEqual({ type: "available", version: "0.3.15" })
++  expect(request).toHaveBeenCalledTimes(1)
++  expect(request.mock.calls[0]?.[0]).toBe(
++    "https://api.github.com/repos/ThomasDanilo96/homebrew-opencode-team/releases/latest",
++  )
++})
++
++test.each(["v0.3.14", "v0.3.13", "v0.2.99"])("ignores an equal or older Team tag %s", async (tag) => {
++  request.mockResolvedValue(Response.json({ tag_name: tag, draft: false, prerelease: false }))
++  expect(await checkTeamRelease(root, signal)).toBeUndefined()
++})
++
++test("ignores draft and prerelease tags and provides manual guidance when offline", async () => {
++  for (const draft of [true, false]) {
++    request.mockResolvedValue(Response.json({ tag_name: "v9.0.0", draft, prerelease: !draft }))
++    expect(await checkTeamRelease(root, signal)).toBeUndefined()
++  }
++  request.mockRejectedValue(new Error("offline"))
++  expect(await checkTeamRelease(root, signal)).toEqual({
++    type: "unavailable",
++    message: `Could not check for OpenCode Team updates. Run \`${teamUpdateCommand}\` in your shell.`,
++  })
++})
+diff --git a/packages/cli/test/upgrade.test.ts b/packages/cli/test/upgrade.test.ts
+index 7ba3b3c..1ee40be 100644
+--- a/packages/cli/test/upgrade.test.ts
++++ b/packages/cli/test/upgrade.test.ts
+@@ -28,6 +28,25 @@ describe("upgrade command", () => {
+     expect(result.events).toEqual([{ latest: "pnpm" }, { method: "pnpm", version: "0.0.0-beta-new" }])
+   })
+ 
++  test("blocks an explicit packaged upgrade before calling any updater method", async () => {
++    const result = await cli(["2.9.9", "--method", "npm"], {
++      OPENCODE_TEAM_PACKAGE_ROOT: "/fixture/team/libexec",
++    })
++    expect(result.exitCode).toBe(1)
++    expect(result.events).toEqual([])
++    expect(result.stdout).toContain("brew upgrade ThomasDanilo96/opencode-team/opencode-team")
++  })
++
++  test("the native update alias also directs Team users to Homebrew", async () => {
++    const result = await cli(
++      ["update", "0.0.0-beta-old", "--method", "npm"],
++      { OPENCODE_TEAM_PACKAGE_ROOT: "/fixture/team/libexec" },
++      "../src/index.ts",
++    )
++    expect(result.exitCode).toBe(1)
++    expect(result.stdout).toContain("brew upgrade ThomasDanilo96/opencode-team/opencode-team")
++  })
++
+   test("accepts an explicit version and method without detection or a version lookup", async () => {
+     const result = await cli(["v0.0.0-beta-target", "--method", "pnpm"])
+     expect(result.exitCode).toBe(0)
+diff --git a/packages/tui/src/component/dialog-update.tsx b/packages/tui/src/component/dialog-update.tsx
+index bd4a56c..5225963 100644
+--- a/packages/tui/src/component/dialog-update.tsx
++++ b/packages/tui/src/component/dialog-update.tsx
+@@ -7,6 +7,7 @@ import { errorMessage } from "../util/error"
+ import { Spinner } from "./spinner"
+ 
+ export function DialogUpdate(props: {
++  manualInstall?: string
+   check?: (signal: AbortSignal) => Promise<string | undefined>
+   state: () => UpdateState | undefined
+   skip: () => void
+@@ -44,7 +45,7 @@ export function DialogUpdate(props: {
+     const type = state().type
+     if (type === "installing") return []
+     const confirm =
+-      type === "available"
++      type === "available" && !props.manualInstall
+         ? { label: "Update", run: props.install }
+         : type === "installed"
+           ? { label: "Restart", run: props.restart }
+@@ -109,8 +110,10 @@ export function DialogUpdate(props: {
+               <Spinner shimmer={theme.text.base}>Checking for updates…</Spinner>
+             </Match>
+             <Match when={current.type === "available"}>
+-              <text fg={theme.text.muted}>
+-                An update is available. After installing, you'll be prompted to restart OpenCode.
++              <text fg={theme.text.muted} wrapMode="word">
++                {props.manualInstall && current.type === "available"
++                  ? `OpenCode Team v${current.version} is available. Run this in your shell:\n${props.manualInstall}`
++                  : "An update is available. After installing, you'll be prompted to restart OpenCode."}
+               </text>
+             </Match>
+             <Match when={current.type === "installing"}>
+@@ -124,7 +127,7 @@ export function DialogUpdate(props: {
+               </text>
+             </Match>
+             <Match when={current.type === "current"}>
+-              <text fg={theme.text.muted}>OpenCode is already up to date.</text>
++              <text fg={theme.text.muted}>{props.manualInstall ? "OpenCode Team" : "OpenCode"} is already up to date.</text>
+             </Match>
+             <Match when={current.type === "unavailable"}>
+               <text fg={theme.text.muted} wrapMode="word">
+diff --git a/packages/tui/src/context/update-notification.tsx b/packages/tui/src/context/update-notification.tsx
+index 0b5f942..94381fe 100644
+--- a/packages/tui/src/context/update-notification.tsx
++++ b/packages/tui/src/context/update-notification.tsx
+@@ -17,6 +17,7 @@ export type UpdateState =
+   | { readonly type: "failed"; readonly message: string }
+ 
+ export type UpdateSource = {
++  readonly manualInstall?: string
+   readonly remote: boolean
+   readonly subscribe: (notify: (notice: ClientNotice) => void) => () => void
+   readonly check: (
+@@ -42,6 +43,7 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+ 
+     const notify = (notice: Notice) => {
+       if (!props.updater) return
++      if (props.updater.manualInstall && notice.source === "server") return
+       // Every way out of the TUI after a local install tells the user to start the new version.
+       if (notice.type === "installed" && !(notice.source === "server" && notice.remote))
+         epilogue.updatedVersion(notice.version)
+@@ -69,7 +71,7 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+     const install = async () => {
+       const updater = props.updater
+       const current = state()
+-      if (!updater || !current || current.type !== "available") return
++      if (!updater || updater.manualInstall || !current || current.type !== "available") return
+       setState({ type: "installing", version: current.version })
+       await updater.apply(current.version).then(
+         () => {
+@@ -114,6 +116,7 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+       const status = state()?.type
+       dialog.replace(() => (
+         <DialogUpdate
++          manualInstall={props.updater?.manualInstall}
+           check={status === undefined || status === "failed" ? check : undefined}
+           state={state}
+           skip={dismiss}
+@@ -151,6 +154,7 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider
+ 
+     return {
+       notification,
++      manualInstall: props.updater?.manualInstall,
+       dismiss,
+       open: props.updater ? open : undefined,
+     }
+diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+index 74389ff..6143f0c 100644
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -168,7 +168,9 @@ function UpdateNotification(props: { width: number }) {
+                   ? "remote server update available"
+                   : state.type === "installed"
+                     ? ` restart to use v${state.version}`
+-                    : ` to install v${state.version}`}
++                    : update.manualInstall
++                      ? ` for OpenCode Team v${state.version}`
++                      : ` to install v${state.version}`}
+               </FadeInText>
+             </box>
+           </Show>
+diff --git a/packages/tui/test/component/dialog-update.test.tsx b/packages/tui/test/component/dialog-update.test.tsx
+index 60604b1..fdd6c3a 100644
+--- a/packages/tui/test/component/dialog-update.test.tsx
++++ b/packages/tui/test/component/dialog-update.test.tsx
+@@ -105,6 +105,47 @@ test.each([false, true])("update choices are keyboard-navigable buttons with new
+   }
+ })
+ 
++test("the Team dialog shows the Homebrew command without an install action", async () => {
++  await using temporary = await tmpdir()
++  const command = "brew upgrade ThomasDanilo96/opencode-team/opencode-team"
++  const ran: string[] = []
++  const app = await testRender(
++    () => (
++      <TestTuiContexts directory={temporary.path} paths={{ state: temporary.path }}>
++        <ConfigProvider config={createTuiResolvedConfig()}>
++          <ThemeProvider mode="dark" source={emptyThemeSource}>
++            <Keymap.Provider>
++              <ToastProvider>
++                <DialogProvider>
++                  <ModalUpdate
++                    manualInstall={command}
++                    state={() => ({ type: "available", version: "0.3.15" })}
++                    skip={() => ran.push("skip")}
++                    install={async () => void ran.push("install")}
++                    restart={() => {}}
++                  />
++                </DialogProvider>
++              </ToastProvider>
++            </Keymap.Provider>
++          </ThemeProvider>
++        </ConfigProvider>
++      </TestTuiContexts>
++    ),
++    { width: 100, height: 24, kittyKeyboard: true },
++  )
++
++  try {
++    app.renderer.start()
++    await app.waitForFrame((frame) => frame.includes(command) && frame.includes("OpenCode Team v0.3.15"))
++    expect(app.captureCharFrame()).not.toMatch(/Skip\s+Update/)
++    app.mockInput.pressEnter()
++    await app.waitFor(() => ran.length > 0)
++    expect(ran).toEqual(["skip"])
++  } finally {
++    app.renderer.destroy()
++  }
++})
++
+ function ModalUpdate(props: Parameters<typeof DialogUpdate>[0]) {
+   onCleanup(Keymap.use().mode.push("modal"))
+   return <DialogUpdate {...props} />

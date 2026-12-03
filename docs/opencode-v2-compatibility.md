@@ -4,6 +4,68 @@ The V1/OmO implementation was removed, not ported. Profiles use native V2 agents
 permissions, skills, MCP and sessions; there is no V1 fallback. See [README](../README.md)
 for current roles/storage and [validation](validation.md) for executed evidence.
 
+## OpenCode Team runtime releases
+
+`opencode-team version` reports the Team release; `opencode-team best --version`
+reports the packaged OpenCode runtime. The `0.3.15` candidate pins upstream
+OpenCode V2 `2.4.4`. The stable tap continues to point to Team `0.3.14` until
+the candidate passes release validation and is promoted.
+The packaged TUI checks Team's stable release at startup and when `/update`
+is requested. Its Update dialog shows the Homebrew command; it never replaces
+the packaged binary or restarts the service. Standard OpenCode still uses its
+own updater.
+
+- **Discovery and qualification:** GitHub Actions checks the official
+  `anomalyco/opencode` stable V2 releases at 03:35 UTC. It skips an already
+  distributed version and records each upstream tag/commit and Team pin/patch
+  combination it attempts. It confirms the upstream tag and commit before
+  qualifying a reviewed source pin. An unpinned stable release gets a patch
+  applicability check and a CI failure explaining what must be reviewed.
+  There is no automatic patch rewrite. Cache eviction, a reviewed pin/patch
+  change, or a deliberate manual dispatch can allow a new attempt.
+- **Artifacts and release gates:** the existing qualification matrix builds
+  macOS arm64, Linux arm64 and Linux x64 and exercises the staged Homebrew
+  install, scheduler, TUI and upgrade/rollback. The Homebrew Install workflow
+  consumes the checksum-locked artifacts for the exact candidate commit.
+  Phase A stages the package; Phase B validates the official tag archive.
+  Neither daily discovery nor Phase A can publish.
+- **Publication:** an explicit master dispatch can still publish after Phase
+  B. Tag-triggered publication is off unless a maintainer sets the repository
+  variable `TEAM_AUTO_PUBLISH=true`; it then requires successful Phase B on
+  that exact tag, the `stable-release` environment, and all existing tag and
+  artifact checks. Keep deployment protections configured on that environment.
+  The workflow does not create tags or promote the stable tap.
+
+On packaged macOS installations, automatic installation is off by default.
+Opt in with a mode-`0600` `~/.local/state/opencode-team/update.json` containing
+`{"enabled":true}`. Set `enabled` to `false` to disable it. The existing
+04:15 maintenance task checks the official Team release, refreshes only the
+Team tap if needed, and requires the stable formula to match the published
+version and the tap's canonical `origin/master` blob. It uses Homebrew's
+checksums and lock and never compiles OpenCode locally.
+
+Close Team clients and stop managed BEST and FREE services normally after
+their work finishes to leave an installation window. The job deliberately
+defers an idle but running service: a snapshot of its activity would not
+prevent a new local or remote admission during the upgrade. Queued work,
+active jobs, retained reservations, launch leases, a pinned formula, and
+uncertain state also defer. Automatic installation on Linux is not enabled.
+Consult the existing maintenance receipt for the reason.
+
+On an upgrade failure the updater attempts to relink the previous keg and
+keeps `~/.local/state/opencode-team/maintenance/rollback-keg.tar.gz`. If an
+interruption leaves the link unverified, `.setup-lock` stays in place. Resolve
+the lock owner, inspect the linked keg, and restore and verify the previous
+keg with Homebrew before removing the abandoned lock. Keep session, pairing,
+and profile files in place; the archive contains only the previous keg.
+
+Local qualification for the 2.4.4 candidate passed on macOS arm64: the native
+Governor and Session Guard fixtures, the real idle-sleep assertion test, both
+profile launcher checks, and packaging, publication-gate and maintenance
+regressions. The isolated Homebrew run could not fetch dependencies through
+its network-denied sandbox. The supported Linux targets, real Homebrew
+upgrade/rollback, and live iOS pairing are not certified by these local tests.
+
 ## CLI and discovery
 
 - The launcher requires a parseable V2 version. Version/config presence and

@@ -1,6 +1,6 @@
 import { collectQuotas, subscriptionConnection, goExtraUsageSafety, verifySubscriptionTransport } from './best-quota-sources.mjs';
 import { forecast, decideQuota, classifyActivity, calibrateQuota, estimateQuotaCost, readQuotaState, updateQuotaState,
-  verifiedRuntime, liveLeases, reservedPercent } from './best-quota.mjs';
+  TEAM_QUOTA_RUNTIME_VERSIONS, verifiedRuntime, liveLeases, reservedPercent } from './best-quota.mjs';
 import { randomUUID } from 'node:crypto';
 
 const kinds = { build: 'coding', general: 'coding', explore: 'scan', specialist: 'complex',
@@ -29,7 +29,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
   const buildFallbackTurn = event => event.kind === 'primary' && event.agent === 'build'
     && effortTurns.get(event.sessionID)?.provider === 'opencode-go';
   const selectingCompactions = new Set();
-  const asyncDelegation = ctx.app.version === '2.3.2';
+  const teamQuotaRuntime = TEAM_QUOTA_RUNTIME_VERSIONS.includes(ctx.app.version);
   const active = state => state.policy?.mode === 'active';
   // A receipt belongs to one setup/cleanup lifecycle, not just a reusable PID.
   // Record only configuration identity and callback metadata, never event bodies.
@@ -243,10 +243,10 @@ export async function setupGovernor(ctx, dependencies = {}) {
   await ctx.tool.hook('execute.before', guarded(async event => {
     if (event.tool !== 'subagent') return;
     const agent = event.input?.agent;
-    if (asyncDelegation && active(readQuotaState(file)) && (!ctx.event || !ctx.session.get)) {
+    if (teamQuotaRuntime && active(readQuotaState(file)) && (!ctx.event || !ctx.session.get)) {
       blocked('delegation-lifecycle-unverified');
     }
-    if (!asyncDelegation && event.input?.background === true && active(readQuotaState(file))) {
+    if (!teamQuotaRuntime && event.input?.background === true && active(readQuotaState(file))) {
       blocked('background-lifecycle-unverified; use background=false');
     }
     if (!kinds[agent] || (active(readQuotaState(file)) && !verifiedRuntime(ctx.app.version))) {
@@ -313,9 +313,9 @@ export async function setupGovernor(ctx, dependencies = {}) {
   await ctx.tool.hook('execute.after', async event => {
     const key = `${event.sessionID}:${event.id}`, id = leases.get(key);
     if (!id) return;
-    if (asyncDelegation) {
-      // 2.3.2 returns from subagent while the child is still running, regardless
-      // of background=false. Persist the native child identity; tool completion
+    if (teamQuotaRuntime) {
+      // These hosts return from subagent while the child is still running, even
+      // with background=false. Persist the native child identity; tool completion
       // is not worker completion. Unknown correlation must retain capacity.
       const sessionID = event.result?.metadata?.sessionID;
       if (event.status !== 'completed' || typeof sessionID !== 'string'
@@ -482,7 +482,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       return current;
     });
   }
-  if (ctx.app.version === '2.3.2') await ctx.session.hook('experimental.compaction.model.resolve', guarded(async event => {
+  if (teamQuotaRuntime) await ctx.session.hook('experimental.compaction.model.resolve', guarded(async event => {
     if (!active(readQuotaState(file))) return;
     if (event.background) {
       event.defer = true;
@@ -516,7 +516,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       selectingCompactions.delete(key);
     }
   }));
-  if (ctx.app.version === '2.3.2') await ctx.session.hook('context', guarded(async event => {
+  if (teamQuotaRuntime) await ctx.session.hook('context', guarded(async event => {
     if (event.agent !== 'build' || event.model.providerID !== 'openai' || event.model.id !== 'gpt-6.2-sol'
         || !Object.hasOwn(event.tools ?? {}, 'subagent') || !active(readQuotaState(file))) return;
     const session = await ctx.session.get({ sessionID: event.sessionID });
@@ -532,7 +532,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
   }));
   // Resolve the actual request rather than overwriting the user's session model.
   // Unlike prompt admission, this native boundary also covers /goal synthetics.
-  if (ctx.app.version === '2.3.2') await ctx.session.hook('experimental.model.resolve', guarded(async event => {
+  if (teamQuotaRuntime) await ctx.session.hook('experimental.model.resolve', guarded(async event => {
     if (event.agent !== 'build' || event.kind !== 'primary'
         || event.model.providerID !== 'openai' || event.model.id !== 'gpt-6.2-sol') return;
     const session = await ctx.session.get({ sessionID: event.sessionID });
@@ -619,7 +619,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       const configured = await configuredModel(session.agent);
       if (!configured) return;
       // Build 6.2 is resolved once per execution, including goal continuations.
-      if (ctx.app.version === '2.3.2' && session.agent === 'build'
+      if (teamQuotaRuntime && session.agent === 'build'
           && configured.split('#')[0] === 'openai/gpt-6.2-sol') return;
       const selected = session.model && `${session.model.providerID}/${session.model.id}`;
       const keepVariant = session.agent === 'build' && selected?.startsWith('openai/')
@@ -708,7 +708,7 @@ export async function setupGovernor(ctx, dependencies = {}) {
       const turn = effortTurns.get(event.data.sessionID);
       if (event.type !== 'session.step.ended' && turn && turn.busy <= event.created) effortTurns.delete(event.data.sessionID);
       const ended = new Set();
-      if (asyncDelegation && event.type !== 'session.step.ended') {
+      if (teamQuotaRuntime && event.type !== 'session.step.ended') {
         for (const lease of readQuotaState(file).leases ?? []) {
           if (lease.scope === 'routing' && lease.sessionID === event.data.sessionID
               && Date.parse(lease.at) <= event.created && await childIdleSince(lease.sessionID, lease.at)) ended.add(lease.id);
