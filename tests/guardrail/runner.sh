@@ -35,6 +35,10 @@ if [ ! -x "$SANDBOX_EXEC" ]; then
   exit 70
 fi
 
+# The Apple Git shim writes its xcrun cache on first use. Resolve it before
+# sandboxing so the provenance test can require clean Git stderr as usual.
+env -i /usr/bin/git --version >/dev/null
+
 realpath_cmd() {
   /usr/bin/python3 -I -c "import os,sys; print(os.path.realpath(sys.argv[1]))" "$1"
 }
