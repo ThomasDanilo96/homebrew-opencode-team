@@ -364,6 +364,13 @@ class MaintenanceTests(unittest.TestCase):
           $LOADED_FEATURES.concat(%w[formula_installer.rb install.rb keg.rb trust.rb upgrade.rb])
           require "pathname"
           require ARGV.fetch(0)
+          Open3.singleton_class.prepend(Module.new do
+            def capture3(*args, **options)
+              result = super
+              warn "#{args[-1]}: #{result[2].exitstatus}: #{result[1]}" unless result[1].empty?
+              result
+            end
+          end)
           file = Pathname.new(ARGV.fetch(1))
           tap = Struct.new(:path).new(file.parent.parent)
           puts TeamUpdate.official_formula_contents(tap, file) ? "official" : "rejected"
@@ -373,11 +380,12 @@ class MaintenanceTests(unittest.TestCase):
             return subprocess.run(
                 ["/usr/bin/ruby", "-e", ruby, str(ROOT / "shared/update-team.rb"), str(formula)],
                 capture_output=True, check=True, timeout=10, text=True,
-            ).stdout.strip()
+            )
 
-        self.assertEqual(verdict(), "official")
+        result = verdict()
+        self.assertEqual(result.stdout.strip(), "official", result.stderr)
         formula.write_text("raise 'local modified formula should never load'\n")
-        self.assertEqual(verdict(), "rejected")
+        self.assertEqual(verdict().stdout.strip(), "rejected")
         git("add", "Formula/opencode-team.rb")
         git("commit", "--quiet", "-m", "local commit")
         git("remote", "add", "fake", "https://example.invalid/mock.git")
@@ -385,7 +393,7 @@ class MaintenanceTests(unittest.TestCase):
         git("config", "branch.master.remote", "fake")
         git("config", "branch.master.merge", "refs/heads/master")
         self.assertEqual(git("rev-parse", "@{upstream}").stdout, git("rev-parse", "HEAD").stdout)
-        self.assertEqual(verdict(), "rejected")
+        self.assertEqual(verdict().stdout.strip(), "rejected")
 
     def test_update_accepts_only_the_native_stable_runtime_resource(self):
         ruby = """
