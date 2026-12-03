@@ -129,7 +129,7 @@ class MaintenanceTests(unittest.TestCase):
                                                          ROOT / "shared/maintenance.py", True)["status"], "dry-run")
             run.assert_not_called()
 
-    def test_update_activity_rejects_queues_and_jobs_in_both_profiles(self):
+    def test_update_activity_rejects_queues_jobs_and_scheduled_work_in_both_profiles(self):
         for profile in maintenance.PROFILES:
             database = self.team / "data" / profile / "data/opencode/opencode.db"
             database.parent.mkdir(parents=True, exist_ok=True)
@@ -139,6 +139,7 @@ class MaintenanceTests(unittest.TestCase):
                     CREATE TABLE session_inbox (session_id TEXT);
                     CREATE TABLE job (status TEXT);
                     CREATE TABLE automation (status TEXT);
+                    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
                 """)
                 for sql, reason in (
                     ("INSERT INTO session_inbox VALUES ('queued')", "queued-work"),
@@ -153,40 +154,87 @@ class MaintenanceTests(unittest.TestCase):
                         for table in ("session_inbox", "job", "automation"):
                             db.execute(f"DELETE FROM {table}")
                         db.commit()
-                db.execute("INSERT INTO job VALUES ('completed')")
+                for status in ("completed", "error", "cancelled"):
+                    db.execute("INSERT INTO job VALUES (?)", (status,))
+                    db.commit()
+                    self.assertEqual(maintenance.database_update_blocker(database), "pending-job-report")
+                    db.execute("DELETE FROM job")
+                    db.commit()
+                for value in ('{"status":"running"}', '{}', 'invalid'):
+                    db.execute("INSERT INTO kv VALUES ('video:test', ?)", (value,))
+                    db.commit()
+                    self.assertEqual(maintenance.database_update_blocker(database), "unfinished-video")
+                    db.execute("DELETE FROM kv")
+                    db.commit()
+                db.execute("""INSERT INTO kv VALUES ('video:test', '{"status":"completed"}')""")
                 db.commit()
                 self.assertIsNone(maintenance.database_update_blocker(database))
 
-    def test_update_activity_never_stops_a_running_service(self):
+    def test_update_activity_defers_service_registration_and_pty_handoff(self):
         registration = self.state.parent / "free/opencode/service-local.json"
         registration.parent.mkdir(parents=True)
-        registration.write_text("unread registration data")
-        with mock.patch.object(maintenance, "run_command") as run:
-            self.assertEqual(maintenance.update_activity(self.team / "data", self.state),
-                             {"status": "deferred", "reason": "service-not-stopped", "profile": "free"})
-            run.assert_not_called()
+        for path in (registration, registration.with_suffix(".json.booting.tmp"),
+                     registration.with_suffix(".json.pty-handoff")):
+            with self.subTest(path=path.name):
+                path.write_text("unread registration data")
+                with mock.patch.object(maintenance, "run_command") as run:
+                    self.assertEqual(maintenance.update_activity(self.team / "data", self.state),
+                                     {"status": "deferred", "reason": "service-not-stopped", "profile": "free"})
+                    run.assert_not_called()
+                path.unlink()
 
     def test_update_cutover_shares_setup_lock_and_requires_launcher_protocol(self):
         config = self.root / "config"
         config.mkdir()
         marker = config / ".setup-lock"
         readers = config / ".launch-leases-v1"
-        with maintenance.update_launch_gate(config) as blocker:
+        with maintenance.update_launch_gate(config) as (blocker, _):
             self.assertEqual(blocker, "launch-gate-unavailable")
         readers.mkdir(mode=0o700)
         reader = readers / "existing-launch"
         reader.touch()
-        with maintenance.update_launch_gate(config) as blocker:
+        with maintenance.update_launch_gate(config) as (blocker, _):
             self.assertEqual(blocker, "profile-launch-in-progress")
         self.assertFalse(marker.exists())
         reader.unlink()
-        with maintenance.update_launch_gate(config) as blocker:
+        with maintenance.update_launch_gate(config) as (blocker, _):
             self.assertIsNone(blocker)
             self.assertTrue(marker.exists())
-            with maintenance.update_launch_gate(config) as concurrent:
+            with maintenance.update_launch_gate(config) as (concurrent, _):
                 self.assertEqual(concurrent, "profile-setup-in-progress")
             self.assertTrue(marker.exists())
         self.assertFalse(marker.exists())
+
+    def test_recover_only_an_abandoned_update_lock_with_verified_links(self):
+        config = self.home / ".config/opencode-team"
+        config.mkdir(parents=True, mode=0o700, exist_ok=True)
+        lock = config / ".setup-lock"
+        lock.touch(mode=0o600)
+        keg = self.root / "Cellar/opencode-team/0.3.15"
+        script = keg / "libexec/shared/maintenance.py"
+        brew = self.root / "bin/brew"
+        with mock.patch.object(maintenance, "run_command", return_value="verified\n") as verify, \
+                mock.patch.object(maintenance.os, "kill", side_effect=ProcessLookupError):
+            lock.write_text("1234")
+            maintenance.recover_update_gate(config, keg, brew, script)
+            verify.assert_not_called()
+            lock.write_text("team-update:1234\n")
+            with lock.open("rb") as owner:
+                maintenance.fcntl.flock(owner, maintenance.fcntl.LOCK_EX)
+                inherited = os.dup(owner.fileno())
+            try:
+                maintenance.recover_update_gate(config, keg, brew, script)
+                self.assertTrue(lock.exists())
+                verify.assert_not_called()
+            finally:
+                os.close(inherited)
+            verify.return_value = "unverified\n"
+            maintenance.recover_update_gate(config, keg, brew, script)
+            self.assertTrue(lock.is_file())
+            verify.return_value = "verified\n"
+            maintenance.recover_update_gate(config, keg, brew, script)
+            self.assertFalse(lock.exists())
+            self.assertEqual(verify.call_args.args[0][-2:], ["--verify-linked", str(keg)])
 
     def test_scheduled_upgrade_holds_launch_gate_through_homebrew(self):
         state = self.home / ".local/state/opencode-team/maintenance"
@@ -203,34 +251,75 @@ class MaintenanceTests(unittest.TestCase):
         brew.touch(mode=0o700)
         script = prefix / "Cellar/opencode-team/0.3.15/libexec/shared/maintenance.py"
 
-        interrupt = False
+        outcome = "updated"
 
-        def fake_brew(args, *, timeout):
+        def fake_brew(args, *, timeout, pass_fds=()):
             if args[0] == "/usr/bin/curl":
                 self.assertEqual(args[-1], "https://api.github.com/repos/ThomasDanilo96/homebrew-opencode-team/releases/latest")
                 self.assertFalse((config / ".setup-lock").exists())
                 return '{"tag_name":"v0.3.16","draft":false,"prerelease":false}'
             self.assertTrue((config / ".setup-lock").is_file())
             self.assertEqual(args[:4], [str(brew), "ruby", str(script.with_name("update-team.rb")), "--"])
-            self.assertEqual(args[-1], "0.3.16")
+            self.assertEqual(args[-2], "0.3.16")
+            self.assertEqual(pass_fds, (int(args[-1]),))
+            self.assertTrue(os.path.samestat((config / ".setup-lock").stat(), os.fstat(pass_fds[0])))
             self.assertLessEqual(timeout, 600)
-            if interrupt:
+            if outcome == "timeout":
                 raise subprocess.TimeoutExpired(["mock-brew"], timeout=600)
+            if outcome == "rollback-needed":
+                return '{"status":"error","reason":"rollback-needed","rollback":"0.3.15"}\n'
             return '{"status":"updated","version":"0.3.16","rollback":"0.3.15"}\n'
 
         with mock.patch.dict(os.environ, {"OPENCODE_TEAM_HOME": ""}), \
-                mock.patch.object(maintenance.sys, "platform", "darwin"), \
                 mock.patch.object(maintenance.pwd, "getpwuid",
                                   return_value=mock.Mock(pw_dir=str(self.home))), \
                 mock.patch.object(maintenance, "update_activity", return_value={"status": "idle"}), \
-                mock.patch.object(maintenance, "run_command", side_effect=fake_brew):
-            response = maintenance.automatic_update(self.home / ".local/share/opencode-team", state, script, False)
-            self.assertEqual(response["status"], "updated")
-            self.assertFalse((config / ".setup-lock").exists())
-            interrupt = True
-            response = maintenance.automatic_update(self.home / ".local/share/opencode-team", state, script, False)
-            self.assertEqual(response, {"status": "error", "reason": "homebrew-timeout", "launch_gate_retained": True})
-            self.assertTrue((config / ".setup-lock").is_file())
+                mock.patch.object(maintenance, "run_command", side_effect=fake_brew) as run:
+            data = self.home / ".local/share/opencode-team"
+            for platform, machine in (("darwin", "arm64"), ("linux", "aarch64"), ("linux", "x86_64")):
+                with self.subTest(platform=platform, machine=machine), \
+                        mock.patch.object(maintenance.sys, "platform", platform), \
+                        mock.patch.object(maintenance.os, "uname", return_value=mock.Mock(machine=machine)):
+                    outcome = "updated"
+                    response = maintenance.automatic_update(data, state, script, False)
+                    self.assertEqual(response["status"], "updated")
+                    self.assertFalse((config / ".setup-lock").exists())
+                    for outcome, reason in (("timeout", "homebrew-timeout"), ("rollback-needed", "rollback-needed")):
+                        response = maintenance.automatic_update(data, state, script, False)
+                        self.assertEqual(response["status"], "error")
+                        self.assertEqual(response["reason"], reason)
+                        self.assertTrue(response["launch_gate_retained"])
+                        self.assertTrue((config / ".setup-lock").is_file())
+                        (config / ".setup-lock").unlink()
+            run.reset_mock()
+            with mock.patch.object(maintenance.sys, "platform", "linux"), \
+                    mock.patch.object(maintenance.os, "uname", return_value=mock.Mock(machine="riscv64")):
+                self.assertEqual(maintenance.automatic_update(data, state, script, False),
+                                 {"status": "deferred", "reason": "unsupported-update-platform"})
+            run.assert_not_called()
+
+    def test_linux_update_profile_probe_requires_idle_open_files(self):
+        data = self.team / "data"
+        for profile in maintenance.PROFILES:
+            database = data / profile / "data/opencode/opencode.db"
+            database.parent.mkdir(parents=True, exist_ok=True)
+            database.touch(mode=0o600)
+        with mock.patch.object(maintenance.sys, "platform", "linux"), \
+                mock.patch.object(maintenance.os, "access", side_effect=lambda path, _: path == "/usr/bin/lsof"), \
+                mock.patch.object(maintenance, "database_update_blocker", return_value=None), \
+                mock.patch.object(maintenance.subprocess, "run") as run:
+            run.return_value = mock.Mock(returncode=1, stdout=b"", stderr=b"")
+            self.assertEqual(maintenance.update_activity(data, self.state), {"status": "idle"})
+            run.assert_has_calls([
+                mock.call(["/usr/bin/lsof", "-nP", "-Fpn", "+D", str(data / profile)], capture_output=True, timeout=10)
+                for profile in maintenance.PROFILES
+            ])
+            run.return_value.stderr = b"incomplete diagnostic"
+            self.assertEqual(maintenance.update_activity(data, self.state),
+                             {"status": "deferred", "reason": "profile-open-or-unknown", "profile": "best"})
+            run.side_effect = FileNotFoundError
+            self.assertEqual(maintenance.update_activity(data, self.state),
+                             {"status": "deferred", "reason": "activity-state-unknown", "profile": "best"})
 
     def test_quota_update_defers_retained_lease_and_invalid_state(self):
         quota = self.state.parent / "best/quota"
@@ -297,6 +386,38 @@ class MaintenanceTests(unittest.TestCase):
         git("config", "branch.master.merge", "refs/heads/master")
         self.assertEqual(git("rev-parse", "@{upstream}").stdout, git("rev-parse", "HEAD").stdout)
         self.assertEqual(verdict(), "rejected")
+
+    def test_update_accepts_only_the_native_stable_runtime_resource(self):
+        ruby = """
+          $LOADED_FEATURES.concat(%w[formula_installer.rb install.rb keg.rb trust.rb upgrade.rb])
+          require ARGV.fetch(0)
+          OS = Struct.new(:mac?, :linux?).new(false, true)
+          module Hardware
+            CPU = Struct.new(:arm64?, :intel?, :is_64_bit?).new(true, false, true)
+          end
+          base = "#{TeamUpdate::ORIGIN}/releases/download/v0.3.16/opencode-team-runtime-2.4.4-"
+          resource = Struct.new(:url, :checksum).new(nil, "a" * 64)
+          ["linux-arm64", "linux-x64-baseline"].each do |target|
+            Hardware::CPU[0] = target == "linux-arm64"
+            Hardware::CPU[1] = !Hardware::CPU[0]
+            resource.url = "#{base}#{target}.tar.gz"
+            abort "native package rejected" unless TeamUpdate.official_runtime_resource?(resource, "0.3.16")
+            other_target = Hardware::CPU.arm64? ? "linux-x64-baseline" : "linux-arm64"
+            ["#{base}darwin-arm64.tar.gz", "#{base}#{other_target}.tar.gz", "#{base}linux-x64.tar.gz",
+             resource.url.sub("v0.3.16", "v0.3.15"), "#{resource.url}?mirror=1"].each do |wrong|
+              resource.url = wrong
+              abort "unofficial package accepted" if TeamUpdate.official_runtime_resource?(resource, "0.3.16")
+            end
+          end
+          resource.url = "#{base}linux-x64-baseline.tar.gz"
+          resource.checksum = nil
+          abort "unverified checksum accepted" if TeamUpdate.official_runtime_resource?(resource, "0.3.16")
+        """
+        result = subprocess.run(
+            ["/usr/bin/ruby", "-e", ruby, str(ROOT / "shared/update-team.rb")],
+            capture_output=True, timeout=10, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_keg_retirement_uses_only_the_packaged_homebrew_helper(self):
         helper = self.state / "retire-kegs.rb"

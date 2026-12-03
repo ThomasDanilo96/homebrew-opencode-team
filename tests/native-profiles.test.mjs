@@ -256,7 +256,7 @@ test('packaged BEST and FREE pin the keg runtime, Guard and BEST-only CLI defaul
 });
 
 test('packaged BEST publishes its launch lease before the update gate and holds it through child exit',
-  { skip: process.platform !== 'darwin' }, async (t) => {
+  { skip: !['darwin', 'linux'].includes(process.platform) }, async (t) => {
     const f = packagedFixture(t);
     const config = path.join(f.team, 'config');
     const lock = path.join(config, '.setup-lock');

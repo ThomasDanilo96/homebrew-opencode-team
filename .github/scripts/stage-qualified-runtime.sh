@@ -7,19 +7,26 @@ run="${3:-}"
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
 version="$(jq -er '.version | select(test("^2\\.[0-9]+\\.[0-9]+$"))' .github/runtime-source.json)"
 if [ -z "$run" ]; then
-  run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow session-guard-runtime.yml \
-    --branch master --event workflow_dispatch --limit 100 --json databaseId,headSha,conclusion \
-    --jq "map(select(.headSha == \"$commit\" and .conclusion == \"success\")) | first | .databaseId // empty")"
+  candidates="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow session-guard-runtime.yml \
+    --branch master --limit 100 --json databaseId,headSha,conclusion \
+    --jq "map(select(.headSha == \"$commit\" and .conclusion == \"success\")) | .[].databaseId")"
+  while IFS= read -r candidate; do
+    [[ -n "$candidate" ]] || continue
+    verdict="$(gh run view "$candidate" --repo "$GITHUB_REPOSITORY" --json jobs \
+      --jq '.jobs[] | select(.name == "release-qualified") | .conclusion')"
+    if [[ "$verdict" == success ]]; then run="$candidate"; break; fi
+  done <<< "$candidates"
 fi
 if [ -z "$run" ]; then
   echo "No successful Session Guard runtime matrix for $commit" >&2
   exit 1
 fi
 [[ "$run" =~ ^[0-9]+$ ]]
-gh run view "$run" --repo "$GITHUB_REPOSITORY" --json workflowName,headSha,headBranch,conclusion,event |
+gh run view "$run" --repo "$GITHUB_REPOSITORY" --json workflowName,headSha,headBranch,conclusion,event,jobs |
   jq -e --arg sha "$commit" '.workflowName == "Session Guard runtime qualification" and
     .headSha == $sha and .headBranch == "master" and
-    (.event == "workflow_dispatch" or .event == "schedule") and .conclusion == "success"' >/dev/null
+    (.event == "workflow_dispatch" or .event == "schedule") and .conclusion == "success" and
+    any(.jobs[]; .name == "release-qualified" and .conclusion == "success")' >/dev/null
 mkdir "$output"
 gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'opencode-team-runtime-*' --dir "$output"
 for target in darwin-arm64 linux-arm64 linux-x64-baseline; do

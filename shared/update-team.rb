@@ -28,10 +28,19 @@ module TeamUpdate
       JSON.parse(manifest.read)["sha256"] == Digest::SHA256.file(runtime).hexdigest
   end
 
-  def self.active?(keg)
+  def self.active?(keg, path)
     keg.linked? && keg.optlinked? &&
-      (HOMEBREW_PREFIX/"bin/opencode-team").realpath == keg.path/"bin/opencode-team"
+      (HOMEBREW_PREFIX/"bin/opencode-team").realpath == path/"bin/opencode-team"
   rescue Errno::ENOENT
+    false
+  end
+
+  def self.verify_linked(current)
+    keg = Keg.new(current)
+    keg.lock do
+      return active?(keg, current) && (HOMEBREW_PREFIX/"opt/opencode-team").realpath == current && verified_keg?(current)
+    end
+  rescue StandardError
     false
   end
 
@@ -59,6 +68,20 @@ module TeamUpdate
       system(environment, *git, "merge", "--ff-only", ref, out: File::NULL, err: File::NULL)
   end
 
+  def self.official_runtime_resource?(resource, version)
+    target = if OS.mac? && Hardware::CPU.arm64?
+      "darwin-arm64"
+    elsif OS.linux? && Hardware::CPU.arm64?
+      "linux-arm64"
+    elsif OS.linux? && Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
+      "linux-x64-baseline"
+    end
+    return false unless target
+
+    url = /\A#{Regexp.escape(ORIGIN)}\/releases\/download\/v#{Regexp.escape(version)}\/opencode-team-runtime-2\.\d+\.\d+-#{target}\.tar\.gz\z/
+    url.match?(resource.url) && /\A[0-9a-f]{64}\z/.match?(resource.checksum.to_s)
+  end
+
   def self.homebrew_idle?(current)
     output, error, status = Open3.capture3("/bin/ps", "-axww", "-o", "pid=,command=")
     return false unless status.success? && error.empty?
@@ -68,8 +91,11 @@ module TeamUpdate
         /(?:\A|[\s\/])brew(?:\.rb|\.sh)?\s+(?:install|reinstall|upgrade|update|cleanup|unlink|link|uninstall|pin|unpin)(?:\s|$)/
       )
     end
-    output, error, status = Open3.capture3("/usr/sbin/lsof", "-nP", "-Fpn", "+D", current.to_s)
+    lsof = OS.linux? && File.executable?("/usr/bin/lsof") ? "/usr/bin/lsof" : "/usr/sbin/lsof"
+    output, error, status = Open3.capture3(lsof, "-nP", "-Fpn", "+D", current.to_s)
     status.exitstatus == 1 && output.empty? && error.empty?
+  rescue Errno::ENOENT, Errno::EACCES
+    false
   end
 
   def self.save_rollback(current, state)
@@ -107,7 +133,7 @@ module TeamUpdate
       return { status: "deferred", reason: "homebrew-lock-held" }
     end
     keg.lock do
-      return { status: "deferred", reason: "not-current" } unless active?(keg) && opt.realpath == current
+      return { status: "deferred", reason: "not-current" } unless active?(keg, current) && opt.realpath == current
       return { status: "deferred", reason: "pinned-formula" } if (HOMEBREW_PINNED_KEGS/"opencode-team").symlink?
       return { status: "deferred", reason: "unverified-current-keg" } unless verified_keg?(current)
 
@@ -137,10 +163,9 @@ module TeamUpdate
              formula.stable.checksum.to_s.match?(/\A[0-9a-f]{64}\z/) && formula.oldnames.empty?
         return { status: "deferred", reason: "unverified-stable-formula" }
       end
-      resource = formula.resource("team-runtime")
-      runtime_url = /\A#{Regexp.escape(ORIGIN)}\/releases\/download\/v#{Regexp.escape(version)}\/opencode-team-runtime-2\.\d+\.\d+-darwin-arm64\.tar\.gz\z/
+      resource = formula.resources.find { |item| item.name == "team-runtime" }
       return { status: "deferred", reason: "unverified-runtime-resource" } unless
-        runtime_url.match?(resource.url) && /\A[0-9a-f]{64}\z/.match?(resource.checksum.to_s)
+        resource && official_runtime_resource?(resource, version)
       return { status: "unchanged" } if formula.pkg_version <= keg.version
       return { status: "deferred", reason: "candidate-already-present" } if (rack/target).exist? || (rack/target).symlink?
       unless formula.recursive_dependencies.all?(&:installed?)
@@ -164,7 +189,7 @@ module TeamUpdate
       end
       result = JSON.parse(readiness)
       return result if result["status"] == "deferred"
-      unless result["status"] == "idle" && active?(keg) && opt.realpath == current &&
+      unless result["status"] == "idle" && active?(keg, current) && opt.realpath == current &&
              !(HOMEBREW_PINNED_KEGS/"opencode-team").symlink? &&
              Digest::SHA256.file(formula_path).hexdigest == source_digest &&
              verified_keg?(current) && !(rack/target).exist? && !(rack/target).symlink?
@@ -180,15 +205,22 @@ module TeamUpdate
       FormulaInstaller.locked << formula
       begin
         Homebrew::Install.install_formula(installer, upgrade: true)
-        candidate = Keg.new(rack/target)
-        raise "unverified-upgrade" unless active?(candidate) && opt.realpath == candidate.path &&
-                                          verified_keg?(candidate.path) && verified_keg?(current)
-      rescue StandardError
-        candidate = Keg.new(rack/target) if (rack/target).directory? && !(rack/target).symlink?
-        candidate&.unlink
-        keg.link unless active?(keg)
-        return { status: "error", reason: active?(keg) ? "upgrade-rolled-back" : "rollback-needed",
-                 rollback: rollback }
+        candidate_path = rack/target
+        candidate = Keg.new(candidate_path)
+        raise "unverified-upgrade" unless active?(candidate, candidate_path) && opt.realpath == candidate_path &&
+                                          verified_keg?(candidate_path) && verified_keg?(current)
+      rescue StandardError, SystemExit
+        Keg.new(rack/target).unlink if (rack/target).directory? && !(rack/target).symlink?
+        if verified_keg?(current)
+          unless active?(keg, current)
+            keg.unlink if keg.linked?
+            keg.link
+          end
+          if active?(keg, current) && opt.realpath == current
+            return { status: "error", reason: "upgrade-rolled-back", rollback: rollback }
+          end
+        end
+        return { status: "error", reason: "rollback-needed", rollback: rollback }
       ensure
         FormulaInstaller.locked.clear
       end
@@ -205,5 +237,13 @@ module TeamUpdate
 end
 
 if $PROGRAM_NAME == __FILE__
-  puts JSON.generate(TeamUpdate.run(Pathname.new(ARGV.fetch(0)), Pathname.new(ARGV.fetch(1)), ARGV.fetch(2), ARGV.fetch(3)))
+  if ARGV.first == "--verify-linked"
+    puts TeamUpdate.verify_linked(Pathname.new(ARGV.fetch(1))) ? "verified" : "unverified"
+  else
+    gate = IO.for_fd(Integer(ARGV.fetch(4)), autoclose: false)
+    marker = Pathname.new(Dir.home)/".config/opencode-team/.setup-lock"
+    abort "Update launch gate was not inherited" unless File.identical?(marker, gate)
+
+    puts JSON.generate(TeamUpdate.run(Pathname.new(ARGV.fetch(0)), Pathname.new(ARGV.fetch(1)), ARGV.fetch(2), ARGV.fetch(3)))
+  end
 end

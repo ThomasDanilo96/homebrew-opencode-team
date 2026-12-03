@@ -730,14 +730,14 @@ def reclaim(path, dry_run=False):
     return result
 
 
-def run_command(args, timeout):
+def run_command(args, timeout, *, pass_fds=()):
     # Allowlist rather than attempting to enumerate every credential variable.
     environment = {key: os.environ[key] for key in
                    ("HOME", "PATH", "TMPDIR", "OPENCODE_TEAM_HOME") if key in os.environ}
     environment.update(HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_ANALYTICS="1",
                        HOMEBREW_NO_ENV_HINTS="1")
     process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               text=True, env=environment, start_new_session=True)
+                               text=True, env=environment, start_new_session=True, pass_fds=pass_fds)
     try:
         output, _ = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -1032,7 +1032,7 @@ def database_update_blocker(path):
         connection.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         tables = {row[0] for row in connection.execute(
             "SELECT name FROM sqlite_schema WHERE type='table'")}
-        if not {"session_v2", "session_inbox", "job", "automation"} <= tables:
+        if not {"session_v2", "session_inbox", "job", "automation", "kv"} <= tables:
             return "activity-state-unknown"
         for table in ("session_inbox", "session_pending", "session_execution_claim", "session_use"):
             if table not in tables:
@@ -1048,6 +1048,19 @@ def database_update_blocker(path):
         ):
             if connection.execute(f'SELECT 1 FROM "{table}" WHERE {condition} LIMIT 1').fetchone():
                 return reason
+        # Terminal rows are still the background job's durable notification
+        # outbox. Native recovery replays them until acknowledged and deleted.
+        if connection.execute("SELECT 1 FROM job LIMIT 1").fetchone():
+            return "pending-job-report"
+        # The video API persists its own jobs in KV, outside the job outbox.
+        if connection.execute("""
+            SELECT 1 FROM kv WHERE key GLOB 'video:*'
+            AND CASE WHEN json_valid(value)
+                THEN COALESCE(json_extract(value, '$.status') NOT IN ('completed','error'), 1)
+                ELSE 1
+            END LIMIT 1
+        """).fetchone():
+            return "unfinished-video"
     return None
 
 
@@ -1075,20 +1088,30 @@ def quota_update_blocker(state):
 def update_activity(data, state):
     profile = None
     try:
-        # Native status discovery can migrate service files and can report
-        # "stopped" for an unresponsive service. Never invoke service commands
-        # or read registrations (which can contain credentials).
+        # Discovery can migrate service files and can report "stopped" for an
+        # unresponsive service. The launch gate does not close native API or
+        # scheduler admission. Never invoke service commands or read these
+        # files (which can contain credentials).
         for profile in PROFILES:
             registrations = safe_path(state.parent / profile / "opencode", directory=True)
-            if any(registrations.glob("service*.json")):
-                return {"status": "deferred", "reason": "service-not-stopped", "profile": profile}
+            try:
+                with os.scandir(registrations) as entries:
+                    # Check in-progress registration writes and PTY handoffs too.
+                    if any(re.fullmatch(r"service.*\.json(?:\.pty-handoff|\..*\.tmp)?", entry.name)
+                           for entry in entries):
+                        return {"status": "deferred", "reason": "service-not-stopped", "profile": profile}
+            except FileNotFoundError:
+                continue
         for profile in PROFILES:
             directory = data / profile
             database = database_path(directory / "data/opencode/opencode.db")
             # A missing database is not proof of an idle initialized profile.
             if not database.is_file():
                 return {"status": "deferred", "reason": "activity-state-unknown", "profile": profile}
-            probe = subprocess.run(["/usr/sbin/lsof", "-nP", "-Fpn", "+D", str(directory)],
+            lsof = "/usr/sbin/lsof"
+            if sys.platform == "linux" and os.access("/usr/bin/lsof", os.X_OK):
+                lsof = "/usr/bin/lsof"
+            probe = subprocess.run([lsof, "-nP", "-Fpn", "+D", str(directory)],
                                    capture_output=True, timeout=10)
             if probe.returncode != 1 or probe.stdout or probe.stderr:
                 return {"status": "deferred", "reason": "profile-open-or-unknown", "profile": profile}
@@ -1111,17 +1134,18 @@ def update_launch_gate(config):
     # exclusive marker exists, no new launcher can pass that check.
     config = safe_path(config, directory=True)
     if not config.is_dir():
-        yield "launch-gate-unavailable"
+        yield "launch-gate-unavailable", None
         return
     marker = safe_path(config / ".setup-lock", private=True)
     try:
         fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     except FileExistsError:
-        yield "profile-setup-in-progress"
+        yield "profile-setup-in-progress", None
         return
     retain = False
     try:
-        os.write(fd, str(os.getpid()).encode())
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.write(fd, f"team-update:{os.getpid()}\n".encode())
         readers = safe_path(config / ".launch-leases-v1", directory=True, private=True)
         if not readers.is_dir():
             blocker = "launch-gate-unavailable"
@@ -1130,7 +1154,7 @@ def update_launch_gate(config):
         else:
             blocker = "profile-launch-in-progress" if any(readers.iterdir()) else None
         try:
-            yield blocker
+            yield blocker, fd
         except BaseException:
             # An interrupted upgrade can leave the Homebrew links torn.
             # Only release after verification or recovery.
@@ -1144,19 +1168,52 @@ def update_launch_gate(config):
             os.close(fd)
 
 
+def recover_update_gate(config, keg, brew, script):
+    marker = safe_path(config / ".setup-lock", private=True)
+    if not marker.exists():
+        return
+    with os.fdopen(os.open(marker, os.O_RDONLY | os.O_NOFOLLOW), "rb") as token:
+        try:
+            fcntl.flock(token, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        owner = re.fullmatch(rb"team-update:([1-9][0-9]{0,9})\n", token.read(64))
+        if not owner or int(owner[1]) > 2**31 - 1:
+            return
+        try:
+            os.kill(int(owner[1]), 0)
+            return
+        except ProcessLookupError:
+            pass
+        # A dead maintenance process can have an installer still holding the
+        # Homebrew lock. Verify both links and the runtime under that lock.
+        if run_command([str(brew), "ruby", str(script.with_name("update-team.rb")), "--",
+                        "--verify-linked", str(keg)], timeout=15).strip() != "verified":
+            return
+        if os.path.samestat(marker.lstat(), os.fstat(token.fileno())):
+            marker.unlink()
+
+
 def automatic_update(data, state, script, dry_run):
     if dry_run:
         return {"status": "dry-run"}
     if not update_enabled(state):
         return {"status": "disabled"}
+    if sys.platform != "darwin" and (sys.platform != "linux" or os.uname().machine not in ("aarch64", "x86_64")):
+        return {"status": "deferred", "reason": "unsupported-update-platform"}
     keg = script.parents[2]
-    if sys.platform != "darwin" or keg.parent.name != "opencode-team" or keg.parent.parent.name != "Cellar":
-        return {"status": "deferred", "reason": "not-packaged-macos"}
+    if keg.parent.name != "opencode-team" or keg.parent.parent.name != "Cellar":
+        return {"status": "deferred", "reason": "not-packaged-homebrew"}
     if os.environ.get("OPENCODE_TEAM_HOME") or os.environ["HOME"] != pwd.getpwuid(os.getuid()).pw_dir:
         return {"status": "deferred", "reason": "not-login-home"}
     brew = keg.parents[2] / "bin/brew"
     if not brew.is_file() or not os.access(brew, os.X_OK):
         return {"status": "deferred", "reason": "homebrew-unavailable"}
+    config = Path(os.environ["HOME"]) / ".config/opencode-team"
+    try:
+        recover_update_gate(config, keg, brew, script)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"status": "deferred", "reason": "update-recovery-unverified"}
     try:
         release = json.loads(run_command([
             "/usr/bin/curl", "-q", "--fail", "--silent", "--proto", "=https",
@@ -1175,8 +1232,7 @@ def automatic_update(data, state, script, dry_run):
         return {"status": "deferred", "reason": "official-release-unavailable"}
     helper_started = False
     try:
-        config = Path(os.environ["HOME"]) / ".config/opencode-team"
-        with update_launch_gate(config) as blocker:
+        with update_launch_gate(config) as (blocker, lease):
             if blocker:
                 return {"status": "deferred", "reason": blocker}
             activity = update_activity(data, state)
@@ -1184,7 +1240,8 @@ def automatic_update(data, state, script, dry_run):
                 return activity
             helper_started = True
             output = run_command([str(brew), "ruby", str(script.with_name("update-team.rb")), "--",
-                                  str(keg), str(state), sys.executable, target[1:]], timeout=600)
+                                  str(keg), str(state), sys.executable, target[1:], str(lease)],
+                                 timeout=600, pass_fds=(lease,))
             result = json.loads(output.splitlines()[-1])
             if result.get("status") not in ("unchanged", "updated", "deferred", "error"):
                 raise ValueError("invalid-update-response")

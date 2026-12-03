@@ -53,9 +53,13 @@ jobs:
           existing="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=phase-a-matrix-$MATRIX_RUN" \
             --jq '[.artifacts[] | select(.expired == false)] | length')"
           if [[ "$existing" != 0 ]]; then exit 0; fi
+          names="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MATRIX_RUN/artifacts" \
+            --jq '[.artifacts[] | select(.expired == false) | .name]')"
+          if ! jq -e '["opencode-team-runtime-darwin-arm64", "opencode-team-runtime-linux-arm64",
+              "opencode-team-runtime-linux-x64-baseline"] - . == []' <<< "$names" >/dev/null; then exit 0; fi
           gh run view "$MATRIX_RUN" --repo "$GITHUB_REPOSITORY" --json jobs |
-            jq -r '"qualified=" + ([.jobs[] | select(.name | startswith("runtime (")) |
-              select(.conclusion == "success")] | length == 3 | tostring)' >> "$GITHUB_OUTPUT"
+            jq -r '"qualified=" + (any(.jobs[]; .name == "release-qualified" and .conclusion == "success") | tostring)' \
+            >> "$GITHUB_OUTPUT"
 
   source-validation:
     needs: qualification-trigger
@@ -73,6 +77,7 @@ jobs:
           [[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           brew install actionlint
           actionlint .github/workflows/homebrew-install.yml
+          bash tests/upstream-candidate.test.sh
           bash tests/guardrail/runner.sh
           ruby -c Formula/opencode-team.rb
           ruby -c .github/scripts/render-staging-formula.rb
@@ -239,14 +244,20 @@ jobs:
           tag_commit="$(git rev-parse HEAD)"
           test "$tag_commit" = "$GITHUB_SHA"
           phase_a_runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "Homebrew Install" --branch master --limit 100 --json databaseId,headSha,event,conclusion)"
-          phase_a_run_id="$(printf '%s' "$phase_a_runs" | jq -r --arg sha "$tag_commit" '[.[] | select(.headSha == $sha and (.event == "workflow_dispatch" or .event == "workflow_run") and .conclusion == "success")][0].databaseId // empty')"
+          phase_a_run_id=
+          candidates="$(jq -r --arg sha "$tag_commit" '.[] | select(.headSha == $sha and
+            (.event == "workflow_dispatch" or .event == "workflow_run") and .conclusion == "success") | .databaseId' <<< "$phase_a_runs")"
+          while IFS= read -r candidate; do
+            [[ -n "$candidate" ]] || continue
+            qualified="$(gh run view "$candidate" --repo "$GITHUB_REPOSITORY" --json jobs \
+              --jq '.jobs[] | select(.name == "prepublication-staging") | .conclusion')"
+            [[ "$qualified" == success ]] || continue
+            receipt="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/artifacts" \
+              --jq 'any(.artifacts[]; .name == "qualified-runtime-receipt" and .expired == false)')"
+            if [[ "$receipt" == true ]]; then phase_a_run_id="$candidate"; break; fi
+          done <<< "$candidates"
           if [ -z "$phase_a_run_id" ]; then
             printf 'No successful Phase A run found for candidate commit %s on master\n' "$tag_commit" >&2
-            exit 1
-          fi
-          phase_a_job="$(gh run view "$phase_a_run_id" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "prepublication-staging") | .conclusion')"
-          if [ "$phase_a_job" != success ]; then
-            printf 'Phase A staging job for %s did not pass (result: %s)\n' "$tag_commit" "${phase_a_job:-missing}" >&2
             exit 1
           fi
           printf 'PHASE_A_RUN_ID=%s\n' "$phase_a_run_id" >> "$GITHUB_ENV"

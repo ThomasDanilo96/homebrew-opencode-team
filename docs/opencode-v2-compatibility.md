@@ -18,17 +18,20 @@ own updater.
 - **Discovery and qualification:** GitHub Actions checks the official
   `anomalyco/opencode` stable V2 releases at 03:35 UTC. It skips an already
   distributed version and records each upstream tag/commit and Team pin/patch
-  combination it attempts. It confirms the upstream tag and commit before
-  qualifying a reviewed source pin. An unpinned stable release gets a patch
-  applicability check and a CI failure explaining what must be reviewed.
-  There is no automatic patch rewrite. Cache eviction, a reviewed pin/patch
-  change, or a deliberate manual dispatch can allow a new attempt.
+  combination it attempts. It verifies the tag and commit, locks the retrieved
+  source archive, and checks the existing patch byte-for-byte against it. If
+  compatible, CI prepares a separate candidate source archive and runs the
+  same runtime matrix automatically. If incompatible, CI reports the failed
+  hunks and stops. It never rewrites the patch or the checked-in pin.
 - **Artifacts and release gates:** the existing qualification matrix builds
   macOS arm64, Linux arm64 and Linux x64 and exercises the staged Homebrew
   install, scheduler, TUI and upgrade/rollback. The Homebrew Install workflow
   consumes the checksum-locked artifacts for the exact candidate commit.
   Phase A stages the package; Phase B validates the official tag archive.
-  Neither daily discovery nor Phase A can publish.
+  Generated candidates use separate, short-lived artifacts and are qualified
+  only when all three targets pass. To promote one, use its pin and source
+  changes on the release branch; the normal gates then bind the result to the
+  actual Team commit and tag. Neither daily discovery nor Phase A can publish.
 - **Publication:** an explicit master dispatch can still publish after Phase
   B. Tag-triggered publication is off unless a maintainer sets the repository
   variable `TEAM_AUTO_PUBLISH=true`; it then requires successful Phase B on
@@ -36,7 +39,7 @@ own updater.
   artifact checks. Keep deployment protections configured on that environment.
   The workflow does not create tags or promote the stable tap.
 
-On packaged macOS installations, automatic installation is off by default.
+On supported Homebrew installations, automatic installation is off by default.
 Opt in with a mode-`0600` `~/.local/state/opencode-team/update.json` containing
 `{"enabled":true}`. Set `enabled` to `false` to disable it. The existing
 04:15 maintenance task checks the official Team release, refreshes only the
@@ -49,22 +52,32 @@ their work finishes to leave an installation window. The job deliberately
 defers an idle but running service: a snapshot of its activity would not
 prevent a new local or remote admission during the upgrade. Queued work,
 active jobs, retained reservations, launch leases, a pinned formula, and
-uncertain state also defer. Automatic installation on Linux is not enabled.
+uncertain state also defer. Linux uses the existing 04:15 user timer.
 Consult the existing maintenance receipt for the reason.
 
 On an upgrade failure the updater attempts to relink the previous keg and
 keeps `~/.local/state/opencode-team/maintenance/rollback-keg.tar.gz`. If an
-interruption leaves the link unverified, `.setup-lock` stays in place. Resolve
-the lock owner, inspect the linked keg, and restore and verify the previous
-keg with Homebrew before removing the abandoned lock. Keep session, pairing,
-and profile files in place; the archive contains only the previous keg.
+interruption leaves the link unverified, `.setup-lock` stays in place. The
+next scheduled run clears an abandoned updater lock only after Homebrew
+confirms that the linked keg and its runtime are intact. If the link is torn,
+restore and verify the previous keg with Homebrew before removing the
+abandoned lock. Keep session, pairing, and profile files in place; the
+archive contains only the previous keg.
 
 Local qualification for the 2.4.4 candidate passed on macOS arm64: the native
 Governor and Session Guard fixtures, the real idle-sleep assertion test, both
 profile launcher checks, and packaging, publication-gate and maintenance
 regressions. The isolated Homebrew run could not fetch dependencies through
-its network-denied sandbox. The supported Linux targets, real Homebrew
-upgrade/rollback, and live iOS pairing are not certified by these local tests.
+its network-denied sandbox. Full Linux runtime qualification and live iOS
+pairing are not certified by those tests.
+On isolated Linux arm64 and x64, Homebrew was exercised with checksum-locked
+fixture packages: it deferred an open profile, upgraded after it closed,
+and relinked the previous keg after an invalid runtime manifest. The test
+verified the rollback archive and unchanged profile databases.
+The `remaining_checks` dispatch input on a `qualification/*` branch runs the
+Linux matrix and the real staged Homebrew upgrade/rollback on both Linux
+targets, without scheduling macOS again. Its artifacts cannot be used by the
+publication workflow.
 
 ## CLI and discovery
 

@@ -2,6 +2,11 @@ name: Session Guard runtime qualification
 
 on:
   workflow_dispatch:
+    inputs:
+      remaining_checks:
+        description: Qualify Linux arm64 and x64 only. No release evidence.
+        default: false
+        type: boolean
   schedule:
     - cron: '35 3 * * *'
 
@@ -19,12 +24,16 @@ concurrency:
 
 jobs:
   upstream:
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' ||
+      (github.event_name == 'workflow_dispatch' && inputs.remaining_checks && startsWith(github.ref, 'refs/heads/qualification/'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       build: ${{ steps.select.outputs.build }}
-      bun: ${{ steps.release.outputs.bun }}
+      bun: ${{ steps.select.outputs.bun }}
+      preview: ${{ steps.select.outputs.preview }}
+      targets: ${{ steps.select.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +44,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           source=.github/runtime-source.json
-          jq -er '"bun=" + (.bun_version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))' "$source" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
             bash .github/scripts/discover-team-upstream.sh "$(jq -er .version "$source")" > "$RUNNER_TEMP/upstream.json"
             jq -e --slurpfile official "$RUNNER_TEMP/upstream.json" \
@@ -50,14 +58,17 @@ jobs:
             '($latest | split(".") | map(tonumber)) > ($public | split(".") | map(tonumber))' >/dev/null; then
             exit 0
           fi
-          echo "candidate=$latest" >> "$GITHUB_OUTPUT"
-          jq -er '"commit=" + .upstream' "$RUNNER_TEMP/upstream.json" >> "$GITHUB_OUTPUT"
+          {
+            echo "candidate=$latest"
+            sed -nE 's#^  url ".*archive/refs/tags/v([0-9.]+)\.tar\.gz"$#published=\1#p' Formula/opencode-team.rb
+            jq -er '"commit=" + .upstream' "$RUNNER_TEMP/upstream.json"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
         if: steps.release.outputs.candidate != ''
         id: attempted
         with:
           path: ${{ runner.temp }}/upstream-attempt
-          key: runtime-attempt-${{ steps.release.outputs.candidate }}-${{ steps.release.outputs.commit }}-${{ hashFiles('.github/runtime-source.json', 'patches/*.patch') }}
+          key: runtime-attempt-v2-${{ steps.release.outputs.candidate }}-${{ steps.release.outputs.commit }}-${{ hashFiles('.github/runtime-source.json', 'patches/*.patch') }}
       - name: Record this bounded attempt before qualification
         if: steps.release.outputs.candidate != '' && steps.attempted.outputs.cache-hit != 'true'
         run: cp "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/upstream-attempt"
@@ -66,33 +77,45 @@ jobs:
         with:
           path: ${{ runner.temp }}/upstream-attempt
           key: ${{ steps.attempted.outputs.cache-primary-key }}
-      - name: Require an exact reviewed pin before qualification
+      - name: Prepare the unpublished source pin and unchanged Team patch
         id: select
         env:
           CANDIDATE: ${{ steps.release.outputs.candidate }}
           ATTEMPTED: ${{ steps.attempted.outputs.cache-hit }}
+          PUBLISHED: ${{ steps.release.outputs.published }}
+          REMAINING: ${{ inputs.remaining_checks }}
         run: |
+          source=.github/runtime-source.json
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             if [[ -z "$CANDIDATE" || "$ATTEMPTED" == true ]]; then exit 0; fi
             if ! jq -e --slurpfile latest "$RUNNER_TEMP/upstream.json" \
-              '{version,upstream} == $latest[0]' .github/runtime-source.json >/dev/null; then
-              pin="$(jq -er .version .github/runtime-source.json)"
-              commit="$(jq -er .upstream "$RUNNER_TEMP/upstream.json")"
-              scratch="$(mktemp -d "$RUNNER_TEMP/upstream-patch.XXXXXX")"
-              trap 'rm -rf "$scratch"' EXIT
-              curl -q --fail --silent --show-error --location --proto '=https' --max-time 100 \
-                "https://codeload.github.com/anomalyco/opencode/tar.gz/$commit" -o "$scratch/source.tar.gz"
-              mkdir "$scratch/source"
-              tar -xzf "$scratch/source.tar.gz" --strip-components=1 -C "$scratch/source"
-              if ! git -C "$scratch/source" apply --check "$PWD/patches/opencode-v$pin-tui-prompt-admission.patch"; then
-                echo "::error::Team patch does not apply to official V2 $CANDIDATE ($commit); no runtime was built."
+              '{version,upstream} == $latest[0]' "$source" >/dev/null; then
+              if [[ "$CANDIDATE" == "$(jq -er .version "$source")" ]]; then
+                echo "::error::Official tag v$CANDIDATE moved away from its pinned commit."
                 exit 1
               fi
-              echo "::error::Team patch applies to V2 $CANDIDATE ($commit), but this commit and archive are not pinned in reviewed Team source."
-              exit 1
+              TMPDIR="$RUNNER_TEMP" bash .github/scripts/prepare-upstream-candidate.sh \
+                "$RUNNER_TEMP/upstream.json" "$GITHUB_SHA" "$PUBLISHED" "$RUNNER_TEMP/candidate"
+              source="$RUNNER_TEMP/candidate/runtime-source.json"
+              echo "preview=true" >> "$GITHUB_OUTPUT"
             fi
           fi
+          jq -er '"bun=" + (.bun_version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$")))' "$source" >> "$GITHUB_OUTPUT"
+          linux='[{"runner":"ubuntu-24.04-arm","target":"linux-arm64"},{"runner":"ubuntu-24.04","target":"linux-x64-baseline"}]'
+          if [[ "$REMAINING" == true ]]; then
+            echo "targets=$linux" >> "$GITHUB_OUTPUT"
+          else
+            jq -cn --argjson linux "$linux" '$linux + [{runner:"macos-26",target:"darwin-arm64"}]' |
+              sed 's/^/targets=/' >> "$GITHUB_OUTPUT"
+          fi
           echo "build=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.select.outputs.preview == 'true'
+        with:
+          name: upstream-candidate-source
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          retention-days: 7
 
   runtime:
     needs: upstream
@@ -100,10 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: macos-26, target: darwin-arm64 }
-          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
-          - { runner: ubuntu-24.04, target: linux-x64-baseline }
+        include: ${{ fromJSON(needs.upstream.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -114,6 +134,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.upstream.outputs.preview == 'true'
+        with:
+          name: upstream-candidate-source
+          path: ${{ runner.temp }}/candidate
       - uses: actions/setup-node@v4
         with:
           node-version: 22.23.5
@@ -129,10 +155,27 @@ jobs:
         run: brew install zsh
       - name: Build pinned source and stage an unpublished Homebrew package
         run: |
+          team_source="$PWD"
+          if [[ -f "$RUNNER_TEMP/candidate/candidate.json" ]]; then
+            bundle="$RUNNER_TEMP/candidate"
+            jq -e --arg sha "$GITHUB_SHA" '.base_commit == $sha' "$bundle/candidate.json" >/dev/null
+            test "$(shasum -a 256 "$bundle/source.tar.gz" | awk '{print $1}')" = \
+              "$(jq -er .source_archive_sha256 "$bundle/candidate.json")"
+            tar -xzf "$bundle/source.tar.gz" -C "$RUNNER_TEMP"
+            team_source="$RUNNER_TEMP/team"
+            cmp "$team_source/.github/runtime-source.json" "$bundle/runtime-source.json"
+            test "$(cat "$team_source/VERSION")" = "$(jq -er .team_version "$bundle/candidate.json")"
+          fi
+          printf 'TEAM_SOURCE=%s\n' "$team_source" >> "$GITHUB_ENV"
+          cd "$team_source"
           bash .github/scripts/build-team-runtime.sh "$TARGET" "$RUNNER_TEMP/runtime"
           version="$(tr -d '[:space:]' < VERSION)"
           archive="$RUNNER_TEMP/opencode-team-$version.tar.gz"
-          git archive --format=tar.gz --prefix="opencode-team-$version/" "$GITHUB_SHA" > "$archive"
+          if [[ "$team_source" == "$GITHUB_WORKSPACE" ]]; then
+            git archive --format=tar.gz --prefix="opencode-team-$version/" "$GITHUB_SHA" > "$archive"
+          else
+            archive="$RUNNER_TEMP/candidate/source.tar.gz"
+          fi
           sha="$(shasum -a 256 "$archive" | awk '{print $1}')"
           brew tap-new --no-git opencode-team/staging
           formula="$(brew --repo opencode-team/staging)/Formula/opencode-team-staging.rb"
@@ -220,6 +263,7 @@ jobs:
             opencode-team-native-test python3 /keg/tests/session-guard-native.py /keg/runtime/opencode
       - name: Verify same-formula Homebrew upgrade and rollback
         run: |
+          cd "$TEAM_SOURCE"
           name=opencode-team/staging/opencode-team-staging
           formula="$(brew --repo opencode-team/staging)/Formula/opencode-team-staging.rb"
           cp "$formula" "$RUNNER_TEMP/new.rb"
@@ -236,6 +280,7 @@ jobs:
           brew install "$name"
           test "$(opencode-team version)" = "OpenCode Team $previous"
           old="$(cd "$(brew --prefix "$name")/libexec" && pwd -P)"
+          old_sha="$(shasum -a 256 "$old/runtime/opencode" | awk '{print $1}')"
           profile_root="$(mktemp -d "$RUNNER_TEMP/upgrade-profiles.XXXXXX")"
           OPENCODE_TEAM_HOME="$(cd "$profile_root" && pwd -P)"
           export OPENCODE_TEAM_HOME
@@ -251,25 +296,68 @@ jobs:
           brew upgrade --formula --no-ask "$name"
           test "$(opencode-team version)" = "OpenCode Team $version"
           test -d "$old"
-          brew cleanup "$name"
-          test ! -e "$old"
           upstream="$(jq -er .version .github/runtime-source.json)"
           test "$(opencode-team best --version)" = "opencode v$upstream"
           test "$(opencode-team free --version)" = "opencode v$upstream"
           opt="$(brew --prefix "$name")/libexec"
           jq -e --arg opt "$opt" '.skills == [($opt+"/shared/skills")] and
             .plugins[0].package == ($opt+"/shared/best-quota-plugin")' "$OPENCODE_TEAM_HOME/config/best/opencode.jsonc"
-          cp "$RUNNER_TEMP/old.rb" "$formula"
-          brew trust --formula "$name"
-          brew uninstall --formula "$name"
-          brew install "$name"
+          new="$(cd "$opt" && pwd -P)"
+          brew ruby -e 'require "keg"; old, new = ARGV.map { |path| Keg.new(Pathname.new(path)) };
+            new.lock { new.unlink; old.link }' -- "${old%/libexec}" "${new%/libexec}"
           test "$(opencode-team version)" = "OpenCode Team $previous"
+          test "$(shasum -a 256 "$opt/runtime/opencode" | awk '{print $1}')" = "$old_sha"
           test -d "$opt/shared/best-quota-plugin"
       - uses: actions/upload-artifact@v4
         with:
-          name: opencode-team-runtime-${{ matrix.target }}
+          name: ${{ (needs.upstream.outputs.preview == 'true' || inputs.remaining_checks) && 'unpublished-candidate-runtime' || 'opencode-team-runtime' }}-${{ matrix.target }}
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ (needs.upstream.outputs.preview == 'true' || inputs.remaining_checks) && 7 || 30 }}
           path: |
             ${{ runner.temp }}/runtime/opencode-team-runtime-*.tar.gz
             ${{ runner.temp }}/runtime/runtime-lock.json
+
+  release-qualified:
+    needs: [upstream, runtime]
+    if: needs.upstream.outputs.preview != 'true' && !inputs.remaining_checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo 'Full runtime matrix passed for reviewed Team source'
+
+  upstream-candidate:
+    needs: [upstream, runtime]
+    if: needs.upstream.outputs.preview == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-candidate-source
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unpublished-candidate-runtime-*
+          path: runtime
+      - name: Record the complete unpublished candidate
+        run: |
+          version="$(jq -er .version candidate/runtime-source.json)"
+          for target in darwin-arm64 linux-arm64 linux-x64-baseline; do
+            directory="runtime/unpublished-candidate-runtime-$target"
+            lock="$directory/runtime-lock.json"
+            file="$directory/opencode-team-runtime-$version-$target.tar.gz"
+            jq -e --arg target "$target" 'keys == [$target]' "$lock" >/dev/null
+            test "$(sha256sum "$file" | cut -d' ' -f1)" = "$(jq -er --arg target "$target" '.[$target].sha256' "$lock")"
+            test "$(wc -c < "$file" | xargs)" = "$(jq -er --arg target "$target" '.[$target].bytes' "$lock")"
+          done
+          test "$(sha256sum candidate/source.tar.gz | cut -d' ' -f1)" = "$(jq -er .source_archive_sha256 candidate/candidate.json)"
+          jq -s add runtime/*/runtime-lock.json > runtime-lock.json
+          jq -n --slurpfile candidate candidate/candidate.json --slurpfile upstream candidate/runtime-source.json \
+            --slurpfile lock runtime-lock.json \
+            '$candidate[0] + {upstream:$upstream[0],runtime:$lock[0],status:"qualified-unpublished"}' > candidate-receipt.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-upstream-candidate
+          path: candidate-receipt.json
+          if-no-files-found: error
+          retention-days: 7

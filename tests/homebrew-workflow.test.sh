@@ -216,17 +216,22 @@ printf '%s\\t%s\\n' {'a' * 40} "$6" {commit} "$7"
     print("Stable V2 discovery and annotated tag PASS")
 
     workflow = Path(".github/workflows/session-guard-runtime.yml").read_text()
-    select = workflow.split("        id: select\n", 1)[1].split("\n  runtime:\n", 1)[0].split("        run: |\n", 1)[1]
+    select = workflow.split("        id: select\n", 1)[1].split("\n      - uses:", 1)[0].split("        run: |\n", 1)[1]
     pin = json.loads(Path(".github/runtime-source.json").read_text())
     (root / "upstream.json").write_text(json.dumps({key: pin[key] for key in ("version", "upstream")}))
     output = root / "output"
-    for candidate, attempted, expected in [(pin["version"], "true", ""), ("", "", ""),
-                                          (pin["version"], "", "build=true\n")]:
+    for candidate, attempted, build in [(pin["version"], "true", False), ("", "", False),
+                                        (pin["version"], "", True)]:
         output.write_text("")
         subprocess.run(["bash", "-eu", "-c", textwrap.dedent(select)], check=True, timeout=10,
                        env={**env, "GITHUB_EVENT_NAME": "schedule", "CANDIDATE": candidate,
-                            "ATTEMPTED": attempted, "RUNNER_TEMP": str(root), "GITHUB_OUTPUT": str(output)})
-        assert output.read_text() == expected
+                            "ATTEMPTED": attempted, "REMAINING": "", "RUNNER_TEMP": str(root),
+                            "GITHUB_OUTPUT": str(output)})
+        outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert bool(outputs) == build
+        if build:
+            assert outputs["build"] == "true" and outputs["bun"] == pin["bun_version"]
+            assert len(json.loads(outputs["targets"])) == 3
     print("Previously attempted versions skip the runtime matrix; reviewed candidate runs once")
 PY
 

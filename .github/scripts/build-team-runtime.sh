@@ -44,6 +44,11 @@ cd "$scratch/source"
 git apply --check "$patch"
 git apply "$patch"
 bun install --frozen-lockfile --linker hoisted
+if [[ "$target" == linux-* ]]; then
+  # Loopback pairing and persisted remote-route checks; this does not contact the relay.
+  bun test --timeout 30000 --test-name-pattern 'pairing links|server info lists remote URLs|remote access route' \
+    packages/server/test/process.test.ts packages/cli/test/service.test.ts
+fi
 OPENCODE_VERSION="$version" OPENCODE_TARGET="$target" bun run --cwd packages/cli build \
   --skip-install --outdir="$scratch/build"
 python3 - "$scratch" "$output" "$target" "$version" "$upstream" "$patch" <<'PY'

@@ -954,7 +954,7 @@ function checkIdle() {
   if (fs.existsSync(path.join(roots.config, '.pending'))) fail('Interrupted setup; rerun setup before launching');
 }
 function holdLaunchLease() {
-  if (!packaged || process.platform !== 'darwin') return;
+  if (!packaged || !['darwin', 'linux'].includes(process.platform)) return;
   const directory = path.join(roots.config, '.launch-leases-v1');
   mkdir(directory);
   const stat = fs.lstatSync(directory);
