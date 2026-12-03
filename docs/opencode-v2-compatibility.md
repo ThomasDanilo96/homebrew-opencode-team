@@ -55,6 +55,20 @@ active jobs, retained reservations, launch leases, a pinned formula, and
 uncertain state also defer. Linux uses the existing 04:15 user timer.
 Consult the existing maintenance receipt for the reason.
 
+In the pinned 2.4.4 runtime, local clients and OpenTunnel HTTP share
+[`ServerProcess.dispatch`][maintenance-dispatch]. A request can pass dispatch
+and only later write to the inbox. The [automation loop][maintenance-automation]
+and already upgraded [terminal sockets][maintenance-terminal] can admit work
+without another HTTP dispatch. The built-in stopping state is part of teardown:
+it closes connections rather than fencing admissions and waiting for their
+owners. A live upgrade would need a native admission gate shared by those
+owners, held through their quiescence check and coordinated exit. The Team
+launch lock alone cannot provide that guarantee.
+
+[maintenance-dispatch]: https://github.com/anomalyco/opencode/blob/5b84793faccfc258d866080ae3d9bdc3586c6ae9/packages/server/src/process.ts#L206-L241
+[maintenance-automation]: https://github.com/anomalyco/opencode/blob/5b84793faccfc258d866080ae3d9bdc3586c6ae9/packages/core/src/automation.ts#L676-L726
+[maintenance-terminal]: https://github.com/anomalyco/opencode/blob/5b84793faccfc258d866080ae3d9bdc3586c6ae9/packages/server/src/handlers/persistent-pty.ts#L263-L280
+
 On an upgrade failure the updater attempts to relink the previous keg and
 keeps `~/.local/state/opencode-team/maintenance/rollback-keg.tar.gz`. If an
 interruption leaves the link unverified, `.setup-lock` stays in place. The
