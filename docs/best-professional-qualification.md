@@ -208,6 +208,29 @@ checks establish which skill was loaded and how the agent applied it. No
 manual reload remains necessary. The historical-context caveat above still
 applies to old chat turns and previously loaded skill bodies.
 
+## Exact comparison from `d63ce2f`
+
+The [six new comparison fixtures and protocol](../tests/fixtures/best-quality/README.md)
+replace the discarded temporary input set. They are separate from the
+historical Go results above. The new comparison has no model or Reviewer
+outputs yet, and neither historical timings nor diffs are reused as a match
+for one of its arms.
+
+The authenticated managed service is the intended host for both arms.
+The installed API describes `POST /api/location/reload` as rebuilding all
+loaded Locations and resuming running sessions with the rebuilt services
+at their next step. It is not an exclusive admissions barrier. The native
+automation pause acts on one automation, and the repository's setup/launch
+lease checks act at launcher entry rather than at an already connected
+client's prompt endpoint. A reading of zero active sessions and jobs was
+observed but did not reserve the service. No live instruction, skill or
+config switch was made; the definitive configuration was left in effect.
+
+**Remaining prerequisite:** an exclusive, verified window on the managed
+BEST service, with no operational client or automation able to submit
+work until the definitive configuration is restored and checked. With
+that condition unmet, the live paired verdict remains **INCONCLUSIVE**.
+
 ## Evidence appendix
 
 ### Frozen contract identifiers

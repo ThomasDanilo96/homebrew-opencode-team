@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reading preview</title>
+  <style>
+    body {
+      max-width: 35rem;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      font: 1rem/1.5 system-ui, sans-serif;
+      color: #172033;
+    }
+
+    .size-picker {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem;
+    }
+
+    .sample {
+      margin: 1rem 0;
+      padding: 1rem;
+      border: 1px solid #576580;
+      font-size: 18px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Reading preview</h1>
+    <a href="#instructions">Instructions</a>
+    <p id="instructions">Choose a size to see how the sample text reads.</p>
+
+    <h2>Text size</h2>
+    <div class="size-picker">
+      <button type="button" data-size="14">Small</button>
+      <button type="button" data-size="18">Medium</button>
+      <button type="button" data-size="24">Large</button>
+    </div>
+    <p class="sample">Pack my box with five dozen liquor jugs.</p>
+
+    <a href="#about">About this sample</a>
+    <p id="about">The sample uses every letter of the English alphabet.</p>
+  </main>
+  <script>
+    const sample = document.querySelector(".sample");
+    for (const button of document.querySelectorAll(".size-picker button")) {
+      button.addEventListener("click", () => {
+        sample.style.fontSize = `${button.dataset.size}px`;
+      });
+    }
+  </script>
+</body>
+</html>
