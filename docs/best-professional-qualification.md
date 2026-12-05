@@ -137,7 +137,8 @@ was applied to chase a favorable result.
   write-restricted sandbox, reproduced the same policy and BEST-only
   source ordering. It did not touch the live profile settings.
 - **Existing operational chats:** no chat or history was queried for its
-  contents, changed, or compacted. Global native reload was deferred
+  contents, changed, or compacted. In the initial qualification, global
+  native reload was deferred (see the follow-up for its completion)
   because the managed service still had two active sessions, one running job
   and two reservations. When BEST is idle and has no pending approvals or
   forms, one native `/reload` (or `opencode-team best api post
@@ -162,6 +163,50 @@ professional qualification across all six scenarios or comparative superiority.
 The installed `f21e1e9` policy was retained. No requirement was relaxed, no
 new enforcement was introduced, and no operational configuration was rolled
 back to complete the control.
+
+## Follow-up from `84f8c52`
+
+The installed launcher started a **native standalone BEST** in a disposable
+Team root using the same installed OpenCode 2.3.2 and dependencies. The
+sandbox denied reads of the managed BEST configuration and data roots and
+allowed no provider network traffic. In the private profile, `auth list`
+reported `No authenticated integrations`, and `/api/integration` exposed
+zero saved connections. The managed profile reported one connection each
+for OpenAI and Go. Neither runtime nor an operational database or credential
+was copied.
+
+The launcher explicitly rejects `--standalone`, `--server` and `serve` on
+an adopted managed profile. Its private profile uses its own data root.
+Using the managed database from a second process via the binary directly
+would circumvent that guard; copying a database or using `auth export`
+and `auth import` would transfer credentials. No supported separation of
+an isolated inference process from its credential store was demonstrated.
+Consequently no further before/after model trial or paired review was
+submitted. The original fixtures were already cleaned up; this checkout
+retains their contracts and hashes, not all inputs required to reconstruct
+them byte for byte. No replacement case was passed off as the same frozen
+fixture, and the original Go outputs and Reviewer finding above stand.
+
+After managed BEST became idle (no sessions, jobs, approvals, forms or quota
+reservations), the native `POST /api/location/reload` succeeded. The managed
+service remained on OpenCode 2.3.2 and kept the same process ID. The installed
+templates and personal profile matched `f21e1e9`. On the reloaded service:
+
+- A synthetic Sol session seeded before the reload, archived and then resumed
+  by its existing ID kept its seed message and loaded the revised native
+  `tdd-workflow` body.
+- A new Sol session loaded the same body. Both sessions answered that ordinary
+  bug fixes do not require RED/GREEN checkpoint commits without explicit
+  requirement and authorization.
+- A linked General child on Go returned the same revised skill body and
+  reached the same decision. Only disposable test sessions were prompted,
+  archived or removed.
+
+These are activation checks, not additions to the benchmark. The earlier
+loopback captures establish the instruction and history boundaries; the live
+checks establish which skill was loaded and how the agent applied it. No
+manual reload remains necessary. The historical-context caveat above still
+applies to old chat turns and previously loaded skill bodies.
 
 ## Evidence appendix
 
