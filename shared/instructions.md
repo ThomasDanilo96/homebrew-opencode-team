@@ -66,9 +66,6 @@ failover. Report missing connections and limits. Do not enable Console balance
 spending or promise unlimited usage. The OpenAI connection must use ChatGPT OAuth
 for subscription usage; API keys are separately billed.
 
-Before coding, call Serena initial_instructions. Load relevant ECC skills and
-use behavioral RED → GREEN tests; obey the shared user and project rules.
-
 ## FREE
 
 The BEST model assignments above do not apply to FREE. FREE runs only the

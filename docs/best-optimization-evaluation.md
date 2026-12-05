@@ -1,5 +1,197 @@
 # BEST optimization: source review and qualification
 
+## Engineering standard — 2026-12-05
+
+### Why the existing rule was insufficient
+
+- BEST's old strict-minimalism section did reach a generated profile, but
+  offered no decision rule when another instruction called for more work.
+  The shared BEST guidance prescribed RED → GREEN; pinned ECC
+  (`b92f181b3b748d1abbc2afd94af6aa7d8c8fca29`) contains 311 skill
+  files. Bodies are opt-in, but `tdd-workflow` advertises broad triggers
+  and prescribes an 80% floor, multiple test layers and checkpoint commits.
+  `verification-loop` recommends a full scan and a 15-minute cadence;
+  `python-testing`, `django-tdd` and `django-verification` also prescribe
+  their own coverage targets. These are concrete incentive conflicts, not
+  a measurement of how often agents followed them.
+- Native OpenCode V2 combines agent, user, project and configured instructions;
+  it does not adjudicate contradictory prose. A skill supplies guidance, not
+  authorization. The BEST supplement now sets the decision order, explicitly
+  governs the earlier test-first wording and limits how loaded skill recipes
+  apply. The framework-specific recipes remain available under their existing
+  IDs. No duplicate policy was added to the individual agent definitions.
+- The Governor's delegation guidance only reaches a qualified root Sol Build
+  trading off direct implementation versus bounded Go work. It supplies no
+  engineering standard for children. Build/Plan and all five child roles use
+  the common BEST supplement; role-specific duties stay in that one file.
+  Native title, summary and compaction retain their own maintenance functions.
+  The existing completion reminder is bounded and sees only recorded work;
+  it is not acceptance evidence or GO. Runtime paths keep their existing text
+  for compatibility with older generated profiles.
+- Editing the checkout is not deployment. The managed personal service was
+  OpenCode 2.3.2 / Team keg `0.3.13_15`; its generated file still had the older
+  delegation and review wording. Ordinary launch doesn't refresh that file.
+
+### Sources used
+
+The links below pin the original inspected files. No third-party prompt text,
+skill, agent, plugin or dependency was vendored.
+
+| Source | License and dependencies | Principle retained; workflow omitted |
+|---|---|---|
+| [Karpathy Guidelines](https://github.com/forrestchang/andrej-karpathy-skills/blob/2c606141936f1eeef17fa3043a72095b4765b9c2/skills/karpathy-guidelines/SKILL.md) | MIT declared; standalone Markdown, optional Claude plugin | Verifiable outcome and changes traceable to the task; no automatic clarification or line target. |
+| [Boring Engineering](https://github.com/alvindemesadev/boring-engineering/blob/34dae8cd569039f544c34f9553ff33a45a6ce70f/SKILL.md) | MIT; Markdown with optional references | Native primitives first; share a rule when it must change together. No forced formatting or output cap. |
+| [Simple Engineering](https://github.com/Robot-Inventor/agent-skills/blob/8c29aaf86bd06471b50398b80db63cb5e618d859/skills/simple-engineering/SKILL.md) | MIT; standalone, optional install tooling | Justify extraction by the responsibility it solves and inspect the diff. No LOC estimates or speculative refactors. |
+| [Minimal Diff Builder](https://github.com/markoblogo/abvx-agent-skills/blob/d4af8c3a5596ed055f5be5bbbd4c36b37d535530/skills/minimal-diff-builder/SKILL.md) | MIT; optional companion skills, adapted from `ponytail` | Smallest readable and correct change, retain trust boundaries, narrow checks first. No additional self-check workflow. |
+| [Simplicity Audit](https://github.com/petekp/agent-skills/blob/0f90f074fd018ffbd7fab9d96d65fee23d44295d/skills/simplicity-audit/SKILL.md) | MIT declared; Markdown, repository search and Git history | Verify consumers and why existing complexity exists before removing it. No full inventory for routine diffs. |
+| [Matt Pocock — TDD](https://github.com/mattpocock/skills/blob/4536c43243015826ff5a107fa6379f3f2419ae6c/skills/engineering/tdd/SKILL.md) | MIT; local test/mocking notes, optional design/review guidance | Test an observable outcome through a public interface, one useful regression at a time; mock at external boundaries. No new test runner or automatic permission checkpoint. |
+| [Anthropic — Code Simplifier](https://github.com/anthropics/claude-plugins-official/blob/0222014ee4c005916dd3662a736fa3d0409b89ab/plugins/code-simplifier/agents/code-simplifier.md) | Apache-2.0; Claude Code agent selecting Opus | Review the touched diff for needless complexity while preserving behavior. No plugin, agent, model, or proactive out-of-scope edits. |
+
+### Behavioral comparison gate
+
+Predeclared fixture: one bounded Build arm per policy, each with a Python retry
+bug, a tenant-scoped Django query and a behavior-preserving formatter refactor.
+Both arms use identical source, frozen tests, mandate, role, permissions and
+disposable locations. The acceptance suite checks the retry schedule, cap and
+validation; tenant identity, authorization, empty results and query count;
+and both public formatters. It also checks that the protected test file is
+unchanged. Assess correctness and authorization first; compare changed files,
+complexity, abstractions, dependencies, redundant tests and required repairs.
+Give the existing read-only Reviewer randomly labeled diffs and verification
+evidence. Capture elapsed time, assistant steps and available native token
+categories; separate review from implementation. Assistant steps are not
+billed requests. Cap the comparison at one pair and stop at an infrastructure,
+isolation or quota gate.
+
+Native V2 appends a project `AGENTS.md` to the installed policy; an overlay on
+the running service cannot cleanly replace that policy for one arm. Test the
+installed control first and activate the generated BEST policy only with
+no other sessions, background jobs or quota reservations active. Keep the
+existing service, provider configuration, credentials and model selection.
+
+### Live A/B result
+
+Both Build arms used OpenAI GPT-6.2 Sol Medium on the same managed OpenCode
+2.3.2 service with the Governor active. The native run continued after the
+outer observation command timed out; results for that same run were recovered
+from its export, without restarting it or sending another prompt. No Build
+subagents were used in either arm: delegation was excluded by fixture permissions.
+
+| Observed | Previous installed policy | New policy |
+|---|---:|---:|
+| Frozen acceptance checks (exit 0) | 6/6 | 6/6 |
+| Source files changed / added | 3 / 0 | 3 / 0 |
+| New private helpers / dependencies / tests | 1 / 0 / 0 | 1 / 0 / 0 |
+| Native assistant steps | 12 | 10 |
+| Native elapsed seconds | 82.665 | 81.921 |
+| Input / output / reasoning tokens | 64,631 / 1,604 / 304 | 61,223 / 1,567 / 345 |
+| Cache-read / cache-write tokens | 650,752 / 0 | 496,896 / 0 |
+| Skill calls / shell calls | 2 / 4 | 2 / 4 |
+| Actionable corrections from blind review | 0 | 1 |
+
+Both changed only the three authorized modules and kept the frozen suite
+byte-identical. The Django diffs were identical: early authorization guards,
+one filtered and ordered `values_list()` query, no migration. The old formatter
+shared `_format(value, opening, closing)`; the new one shared `_normalize(value)`
+and left delimiters in the public functions. Both preserved the public behavior.
+
+The existing Reviewer, with no tool calls, accepted blinded option A (the
+previous policy) and requested one change to option B (the new policy).
+The previous retry code checks `attempt >= 6` before computing the exponent.
+The new code's `min(2 ** min(attempt - 1, 5), 30)` bounds the exponent but still
+allocates a large intermediate integer when subtracting from a truly large
+attempt. The frozen test at `100000` checks the result, so did not catch that
+allocation. Build independently reproduced the finding and checked the targeted
+repair: early cap followed by `2 ** (attempt - 1)`. With the same preallocated
+`1 << 8_000_000` argument, `tracemalloc` observed 1,066,692 peak traced bytes in
+the candidate call versus 0 in the repaired call; schedule, cap and rejection
+of zero passed. The table keeps the original uncorrected model result.
+
+Review cost was separate: one assistant step, 23.535 s, 43,205 input,
+579 output, 476 reasoning and zero cache tokens; its parent used no model.
+The two Build arms and review used fresh disposable sessions; all four
+fixture sessions and the workspace were removed. The run did not establish
+better code quality, a speedup or a quota saving. It is one paired fixture;
+native steps do not count every transport retry or measure billing.
+
+### Instruction delivery
+
+The guarded `best-native` suite passed 32 tests and 13 isolation controls.
+After clarifying explicit skill and project checks, the focused profile
+assembly/idempotence test and the 13 isolation controls passed again. The
+standards change is confined to the BEST supplement; the source of the FREE
+instructions, models, permissions and Governor are byte-unchanged.
+
+An isolated native OpenCode 2.4.4 loopback comparison captured both policy
+variants at the provider boundary. Build, Plan, General, Specialist, Explore,
+Reviewer and Visual Designer each received the configured profile policy plus
+global and project markers. General received `tdd-workflow`'s actual pinned
+body after calling `skill`; the body was not in the first request. Reviewer
+also got its role system prompt; Plan, Explore and Reviewer had no shell or file
+mutation tools in the fixture. The loopback replaced model transports and
+scripted all replies, so this is instruction-delivery evidence only. The final
+supplement is 10,707 UTF-8 bytes versus 8,768 previously. These are source
+bytes, not tokens or savings.
+
+### Personal activation
+
+The managed BEST service was idle at activation: no active sessions, running
+jobs or quota reservations. Only `~/.config/opencode-team/best/v2/AGENTS.md`
+was replaced atomically. Its SHA-256 is
+`f5fde250675ddb43561f8a907b0f256df5fb2899dd6f4d3e45d77ec85e68c495`
+and its bytes match the canonical shared instructions plus BEST supplement.
+The same OpenCode 2.3.2 service remained running; BEST config, FREE config
+and FREE instructions kept their hashes. No Homebrew upgrade or full
+`setup` was run at that point, so the installed keg still held the older
+template. The consolidation below addresses that regeneration path.
+
+### Qualitative consolidation
+
+The retry finding is an allocation defect: the clamp evaluates `attempt - 1`
+first. The earlier acceptance test used `100000`, a 17-bit integer, so it
+could not expose that allocation. The independent measurement above confirms
+the defect and the early-cap repair. With one run per policy, there is no
+evidence distinguishing a policy effect from model variability. No retry rule
+or new benchmark was added.
+
+The unconditional RED → GREEN wording was removed from the BEST section of
+the shared template. The BEST supplement now states what to do when a loaded
+skill conflicts with the project, developer requirements or the BEST standard:
+keep relevant techniques and required checks; disregard conflicting recipe
+defaults. Reviewer judges the full contract and its evidence, including
+significant edge cases. A smaller diff does not compensate for a missing
+control, error path or necessary test.
+
+In a native General/Go decision probe, all five relevant ECC skills were
+actually loaded (`tdd-workflow`, `verification-loop`, `python-testing`,
+`django-tdd`, `django-verification`). The agent kept the fixture's existing
+92% branch-coverage gate and denied-user regression, and selected only the
+documentation check for a typo. It still proposed migration, deployment and
+dependency checks for the view authorization fix without establishing those
+boundaries had changed. The supplement now addresses that specific conflict
+and requires explicit authorization for checkpoint commits. Repeating only
+the decision probe removed the unrelated migration, deployment and audit
+checks, but the agent still proposed RED/GREEN commits. BEST therefore resolves
+the existing `tdd-workflow` ID to its own definition through its existing
+skill source, registered after ECC. This removes the conflicting recipe at
+load time without adding a skill ID or editing the pinned ECC checkout.
+The final native tool call returned the BEST `tdd-workflow` body. General
+kept the project coverage gate and regression, proposed no checkpoint by
+default, and proposed exactly one when a RED checkpoint was explicitly
+required and authorized. This was a decision probe, not a code benchmark.
+
+The installed `0.3.13_15` launcher was tested with an isolated home, no network,
+and writes restricted to the fixture. The same `setup` reproduced the old
+policy before replacing its two packaged source templates and regenerated the
+canonical policy afterward. The focused repository setup/idempotence test and
+13 isolation controls passed. No runtime, launcher, configuration or quota
+code was replaced. This fixes regeneration by the current local package;
+reinstalling an older published artifact would replace the local payload.
+The personal BEST profile was updated from those same templates once the
+service had no active sessions, running jobs or quota reservations.
+The installed launcher also regenerated the final BEST instructions and
+configured the replacement skill source only for BEST.
+
 ## Final Go pilot and discovery — 2026-12-02
 
 - On a new stock-aggregation fixture, Flash completed debugging, edit and
