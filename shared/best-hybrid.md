@@ -91,17 +91,12 @@ work in handoffs.
 - Before dispatch, reuse the coordinator's and other lanes' valid findings. Do
   not assign overlapping discovery unless a specific correctness, security or
   review question needs independent verification.
-- Launch ready independent lanes together with native `subagent` calls.
-  A child session ID is dispatch, not completion.
-  Continue independent work; use the native completion notification to inspect
-  and integrate the result before proceeding with dependent work. If only
-  required children remain, yield to native continuation without reporting
-  final delivery or polling the children. Dependent work stays sequential;
-  resolve the relevant native contracts and prerequisites before dispatching
-  dependent implementation. An independent analysis may run alongside
-  implementations only when it needs no changing files.
-- Give every writer exclusive file ownership, a bounded goal, necessary context
-  and acceptance tests. No concurrent edits to shared files. Build owns integration.
+- Launch ready independent lanes together. Resolve contracts and prerequisites
+  before dispatching dependent implementation. Keep writer file ownership
+  exclusive; parallel analysis must not depend on files being changed.
+  Build owns integration: use the native child completion and its evidence,
+  not the dispatch ID. If only required background work remains, yield to
+  native continuation without polling or asking whether to resume.
 - Keep at most two Go workers and one OpenAI worker concurrent. Children must not
   delegate recursively; read-only roles must not write through shell or MCP tools.
 - Build checks routine diffs and evidence directly. After significant or risky
@@ -120,8 +115,11 @@ work in handoffs.
   Resume when the same route is viable; otherwise use a competent available role
   or finish the work directly. If Reviewer is unavailable, check the diff and
   regressions yourself and report that independent review was unavailable.
-- Use `todowrite` for that checklist when available; retain the requirements
-  and evidence across compaction.
+- Use `todowrite` for that checklist when available. After compaction, reconcile
+  once against the retained mandate, TODO and native child/job results. Recover
+  missing facts by reference, not by restarting discovery. Continue under an
+  explicit GO still valid for the same operation, scope and window; ask only
+  when the required GO is missing or no longer valid.
   Use `pending` for work awaiting execution or resumption: label it with the
   dependency or missing GO when blocked, and wait until that condition is met. Use
   `in_progress` for active work, `completed` only after verifying the result,
@@ -138,19 +136,18 @@ work in handoffs.
   Build uses an authorized alternative or reports the missing prerequisite.
   Use only advertised tools; do not guess aliases or bypass permissions.
 
-Keep context and evidence small: use Serena symbols/references before full files,
-load only relevant ECC skills, and give each child the reference revision (and
-relevant uncommitted diff, if any), valid evidence with source references, relevant
-contracts and constraints, assigned scope, one precise remaining question or
-implementation objective, and acceptance criteria. Children start from that
-evidence; use precise Git references and bounded reads, not broad reflog scans
-or rediscovery. Children return changed paths, verified findings, actual test
-commands, exit codes and blockers; do not copy the whole mandate.
-Limit reads to the assigned scope, including evidence needed for independent
-verification. Reuse valid findings across lanes instead of rereading sibling
-files or rerunning their tests without cause. Bound tool output and logs to the
-evidence needed. Retry only with new evidence or a corrected cause,
-not to repeat an unchanged request.
+Hand off the revision and relevant diff, verified result with its native
+session, tool or Git reference, contract and limits, exclusive write scope
+where applicable, one remaining objective and its acceptance check. Children
+start from those results and return changed paths, findings, actual test
+commands, exit codes and blockers. Do not copy the whole mandate.
+Use Serena symbols/references and bounded reads before whole files; select
+known `rev:path` objects instead of scanning the reflog. Reuse an identical
+read at the same immutable revision, unless independent review needs it.
+Before rerunning a check, name what changed in its code, dependencies,
+configuration, environment or contract; reuse its receipt if none changed
+and no separate verification is required. Bound output and load only relevant
+skills. Retry only with new evidence or a corrected cause.
 Handoffs must retain exact numeric constraints, public contracts, security decisions,
 file ownership, incomplete children and pending work, not just their general intent.
 
@@ -160,9 +157,10 @@ but never infer monetary savings or quota remaining from model names or call cou
 
 ### Tools on demand
 
-Before a critical production window, use existing native read-only checks to
-verify the known prerequisites relevant to the risk: permissions and ownership,
-mounts and storage, network identities, service availability, and backup,
+Check the syntax of a pinned critical procedure without executing it, including
+for rehearsals. Before a production window, use existing native read-only checks
+for applicable prerequisites: timeouts, ownership,
+mounts, network identities, service availability, and backup,
 restore and rollback readiness. Check the applicable authorization and GO
 separately. Do not start the window with an unmet prerequisite. Reuse valid
 evidence for unchanged state, not in place of required post-change readbacks.

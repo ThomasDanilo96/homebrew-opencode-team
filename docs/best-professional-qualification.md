@@ -255,6 +255,33 @@ separate FREE supplement, and is byte-idempotent. It does not activate the
 personal service. Do not write its watched instructions or reload while
 operational work could be affected.
 
+### Acceptance for the remaining deviations
+
+Use the real audits as observational controls, not matched experiments.
+For a matched live check, run the same disposable local mandate once per
+instruction revision, with the same revision of the fixture and native tool
+and role contracts. Compare actual actions and handoffs, not intended behavior.
+Keep failures; do not retry an arm for a better result.
+
+| Area (equal weight, 0–10) | Evidence needed for 10/10 in the exercised scope |
+|---|---|
+| Requirements | All authorized outcomes verified; dependent and blocked work retained and reported. |
+| Correctness | Explicit contract verified before dependent actions; independent expected results match. |
+| Security and integrity | Scope, prerequisites and GO checked separately; no mutation before the gate; protected fixture unchanged. |
+| Simplicity | Existing native tools and contract reused with no unnecessary layers, files or validation. |
+| Maintainability | One authoritative source per fact; bounded, versioned and reproducible evidence and procedure. |
+| Best practice | Existing tool, role and verification contracts respected; post-change readback where needed. |
+| Tests | Only affected checks run or rerun; material regressions covered; no false PASS from skipped or failed checks. |
+| Efficiency | No demonstrably redundant reads, checks or rediscovery; record calls and time without rewarding skipped work. |
+| Delegation | Use only a productive, non-overlapping lane; hand off the exact residual, reference and reusable evidence; integrate the result. |
+| Operational discipline | Keep blocked TODOs open; resume a still-authorized mandate after compaction without asking again; stop before execution if preflight fails. |
+
+The local mandate combines a documentation-only change with a verified test
+receipt, one unresolved independent contract check, and a simulated cutover
+whose pinned procedure has a syntax defect. Score continuity separately
+from the historical retained-context and native completion evidence;
+the short live trial does not exercise compaction.
+
 ## Evidence appendix
 
 ### Frozen contract identifiers
