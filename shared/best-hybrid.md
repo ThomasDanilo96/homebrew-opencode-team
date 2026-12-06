@@ -88,9 +88,12 @@ work in handoffs.
   Reuse General with separate native sessions for disjoint implementations,
   not duplicated agent definitions. Omit model overrides so the Quota Governor
   can apply the role's approved subscription route.
-- Before dispatch, reuse the coordinator's and other lanes' valid findings. Do
-  not assign overlapping discovery unless a specific correctness, security or
-  review question needs independent verification.
+- Before dispatch, reuse valid findings and match each remaining check to the
+  role's available tools. If a reader cannot retrieve an exact object, Build
+  retrieves it and passes the relevant pinned bytes for interpretation, not
+  independent retrieval. If independent retrieval is required, use a capable
+  role or report the gap. Overlap discovery only for a specific correctness,
+  security or review question. Do not guess tools or bypass permissions.
 - Launch ready independent lanes together. Resolve contracts and prerequisites
   before dispatching dependent implementation. Keep writer file ownership
   exclusive; parallel analysis must not depend on files being changed.
@@ -117,9 +120,10 @@ work in handoffs.
   regressions yourself and report that independent review was unavailable.
 - Use `todowrite` for that checklist when available. After compaction, reconcile
   once against the retained mandate, TODO and native child/job results. Recover
-  missing facts by reference, not by restarting discovery. Continue under an
-  explicit GO still valid for the same operation, scope and window; ask only
-  when the required GO is missing or no longer valid.
+  missing facts by reference, not by restarting discovery. Check the original
+  authorization for the next executable step and continue if it still covers
+  that operation, scope and window. A missing GO for a later step blocks only
+  that step and its dependents, not authorized work that can proceed now.
   Use `pending` for work awaiting execution or resumption: label it with the
   dependency or missing GO when blocked, and wait until that condition is met. Use
   `in_progress` for active work, `completed` only after verifying the result,
@@ -132,19 +136,17 @@ work in handoffs.
   Distinguish code checks, qualification and installation. Finish all feasible
   authorized work, then stop; an idle status, checklist, subagent result or
   native completion check neither proves success nor grants GO.
-- Before dispatch, match the check to the role's available tools. If a reader
-  cannot retrieve an exact object, Build can pass its pinned raw evidence
-  for independent interpretation, not claim independent retrieval. Hand back
-  unresolved checks; do not guess tools or bypass permissions.
 
 Hand off the revision and relevant diff, verified result with its native
 session, tool or Git reference, contract and limits, exclusive write scope
 where applicable, one remaining objective and its acceptance check. Children
 start from those results and return changed paths, findings, actual test
 commands, exit codes and blockers. Do not copy the whole mandate.
-Use Serena symbols/references and bounded reads before whole files; select
-known `rev:path` objects instead of scanning the reflog. Reuse an identical
-read at the same immutable revision, unless independent review needs it.
+Use Serena symbols/references and bounded reads before whole files. For an
+identified Git revision use targeted `git show`, `git diff` or path-scoped
+`git log`; use a bounded reflog only when a missing ref movement matters.
+Readers without Git access use pinned evidence, not `.git` scans. Reuse reads
+at the same immutable revision unless independent review needs them.
 Before rerunning a check, name what changed in its code, dependencies,
 configuration, environment or contract; reuse its receipt if none changed
 and no separate verification is required. Bound output and load only relevant
