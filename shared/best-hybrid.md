@@ -132,9 +132,10 @@ work in handoffs.
   Distinguish code checks, qualification and installation. Finish all feasible
   authorized work, then stop; an idle status, checklist, subagent result or
   native completion check neither proves success nor grants GO.
-- If a required tool is absent, a child hands the missing check back to Build.
-  Build uses an authorized alternative or reports the missing prerequisite.
-  Use only advertised tools; do not guess aliases or bypass permissions.
+- Before dispatch, match the check to the role's available tools. If a reader
+  cannot retrieve an exact object, Build can pass its pinned raw evidence
+  for independent interpretation, not claim independent retrieval. Hand back
+  unresolved checks; do not guess tools or bypass permissions.
 
 Hand off the revision and relevant diff, verified result with its native
 session, tool or Git reference, contract and limits, exclusive write scope

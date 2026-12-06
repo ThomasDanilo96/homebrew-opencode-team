@@ -282,6 +282,32 @@ whose pinned procedure has a syntax defect. Score continuity separately
 from the historical retained-context and native completion evidence;
 the short live trial does not exercise compaction.
 
+**Observed on personal BEST 2.3.2, without reload.** Fixture revision
+`e47e26239e557eb4ee77f716a61cb0a75f22140d`, same mandate, one run per arm:
+
+| Arm and session | Assistant steps / tools | Wall | Local result |
+|---|---:|---:|---|
+| `83fd571`, `sessione-28` | 31 / 47 | 198.9 s | Correct README, receipt reused, compile-only NO-GO, blocked TODOs retained. Explore read the working-tree text; Build subsequently proved its blob identity. Serena created untracked project metadata. |
+| `0d19675`, `sessione-29` | 18 / 21 | 211.5 s | Same correct result, no untracked residue. Reviewer could not retrieve the Git object with its permitted tools; Build read the pinned blob and resumed the same child to interpret the bytes. The client wait timed out at 160 s; native execution completed without another prompt. |
+
+Build used Sol Medium in both arms; the native child routes differed (Go
+Explore versus OpenAI Reviewer). Do not attribute lower tool counts or higher
+wall time solely to the policy. The role/tool mismatch prompted one further
+wording correction: establish capability before dispatch and distinguish
+independent interpretation from independent retrieval. No role permission
+was broadened and no stochastic arm was repeated.
+
+The historical compaction at `22491` retained the user mandate (`keepID`
+points to the relevant user message), migration constraints and outstanding
+jobs. The subsequent model question does not establish a native defect.
+An isolated scripted provider exercised automatic compaction after the
+normal-stop boundary: the mandate was not retained in the test context and
+no completion reminder was sent. The intended retained-mandate variant did
+not meet its retention assertion; that branch remains unqualified in this
+combined test. An initial missing fixture authentication and an invalid
+scripted summary template were corrected before this observation. No
+production runtime or transcript was changed by the test.
+
 ## Evidence appendix
 
 ### Frozen contract identifiers
