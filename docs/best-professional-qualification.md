@@ -231,6 +231,30 @@ BEST service, with no operational client or automation able to submit
 work until the definitive configuration is restored and checked. With
 that condition unmet, the live paired verdict remains **INCONCLUSIVE**.
 
+## Targeted follow-up to the real-session audit
+
+Session `sessione-01` acquired the qualified instructions;
+the audit found deviations in execution, not installation. The following
+five decision cases compare observed behavior with acceptance criteria for
+the updated BEST supplement. They are separate from the six-case benchmark.
+
+| Case | Before: audit evidence | After: decision required by the updated supplement |
+|---|---|---|
+| Reuse | Two Explore sessions read the same ~52k-character reflog excerpts. | Given a known revision and still-valid results, send their source references, contracts, scope, one unresolved binding question and its acceptance check. The child checks that binding, not the reflog again. |
+| Overlap | Follow-up exploration repeated prior handoff discovery. | Do not dispatch a second Explore for an already answered dispatcher question. An independent Reviewer can still check a specified fence invariant. |
+| Dependency | A child wrote and tested a cron transformer before the native dispatcher contract was resolved; Build discarded it. | First confirm whether the native dispatcher can preserve the required schedule and switch job authority. Only then dispatch an implementation if a change remains necessary. |
+| TODO | Future deploy and migration phases were marked `cancelled` although still required. | Active cutover: `in_progress`. Dependent deploy: `pending`, naming cutover. Migration without GO: `pending`, naming the GO. Only withdrawn work is `cancelled`; only verified work is `completed`. |
+| Preflight and execution | A native cut rejected a private storage root with mode `0755`; later attempts reused commands edited from shell history. | Given green tests and a valid GO, a native read-only check rejecting `0755` still means no window. Once the prerequisite is verified, use the fixed-revision native procedure with explicit parameters and retain the post-change readback. |
+
+The independent desk review found the intended decision in all five cases.
+Its wording correction separates evidence reads needed for independent
+verification from exclusive write ownership. These checks do not measure
+live compliance and are not a paired live trial. The guarded native-profile fixture checks
+that setup composes and selects the revised BEST instructions, preserves the
+separate FREE supplement, and is byte-idempotent. It does not activate the
+personal service. Do not write its watched instructions or reload while
+operational work could be affected.
+
 ## Evidence appendix
 
 ### Frozen contract identifiers
