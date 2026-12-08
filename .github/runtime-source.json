@@ -2,6 +2,6 @@
   "version": "2.4.4",
   "upstream": "5b84793faccfc258d866080ae3d9bdc3586c6ae9",
   "source_sha256": "e0e7c91dcdd1309eef1743c1940565d7ceb17ec5768e15ca61d9384b23f24d7f",
-  "patch_sha256": "a0fe7b1efa54affc7c5cbfd4784ed68a54f6f5710f45bb38e02b5f8701c0a06d",
+  "patch_sha256": "067016898ac415d4c7f40b795df3dd83d19c0f216b797b8e310adc7880306a79",
   "bun_version": "1.4.4"
 }

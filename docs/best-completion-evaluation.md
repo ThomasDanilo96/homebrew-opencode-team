@@ -108,3 +108,73 @@ evidence, or can no longer see after compaction; it does not classify
 free text or guarantee that a model will obey the one bounded check.
 Historical evidence does not establish a general rate of redundant
 tests, leftover files, or unnecessary approvals.
+
+## December 8 production cases (`d919e0a`)
+
+Session `sessione-01`; sequence numbers below are native
+message sequences. The installed 2.3.2 runtime manifest matches the patch
+at `a585aaa`, including the completion check.
+
+| Case | What the trace establishes |
+|---|---|
+| `44740` — read-only diagnosis sent to General | The prompt explicitly forbade edits but mixed code inspection with a possible focused test run. General can write; its temporary edit and restoration both succeeded (child `…xSjMlV8T`, `191`/`203`). The trace establishes the capability mismatch, not why the model chose the role. Explore and Reviewer already enforce deny-by-default tool permissions. The native `subagent` call selects the role; it has no per-dispatch permission override. A read-only role can interpret evidence from Build without owning test execution. |
+| `44202` — exact diff not supplied | The Reviewer got the base revision, paths and test summary, not the diff. Its result (child `…5wov6Unc`, `139`) explicitly limits its findings to current files. Build can supply the scoped diff bytes with an immutable base and a pinned head or a digest of the captured working-tree diff in the native child prompt. This preserves independent interpretation without claiming independent retrieval or changing the Reviewer's permissions. The native call does not resolve Git references in prompt text or validate evidence completeness. |
+| `45463` → `45474` | The last completed checklist (`44712`) had two active and three pending items. Compaction `45310` retained mandate `44703` by `keepID`; there was no new checklist or user entry after the compaction and before the stop. The child review arrived (`45322`) and Build fixed it, then stopped at local green tests. Reading the existing rehearsal result and continuing independent recovery qualification did not require opening the production window. Idle `45469` recorded `succeeded`, not completion of the mandate. |
+| `48030` → `48040` | Checklist `47693` likewise had two active and three pending items. Compaction `48005` retained mandate `47692` by `keepID`; native shell results arrived at `48017` and `48029`. Build reported both proofs but stopped without checking the next admission/return prerequisites it had identified. Checks could proceed without presuming an authenticated Master operator or bypassing the cutover gate. Idle `48036` again recorded `succeeded`. |
+
+Neither stop meets the native completion predicate. The guard checks for a
+completed open Build checklist in the current busy interval and an ordinary
+user entry in the projected context. At both stops the latest checklist
+and user entry predate the compaction. `keepID` rebuilds recent text, not an
+ordinary user entry or a completed tool call in that projection. The
+reminder is transient, so absence of a stored reminder is not proof by
+itself; it is the failed predicate that explains why it cannot be armed at
+these stops. Native delivery of child and shell results did work.
+
+This is the previously qualified fail-closed boundary, not a new runtime
+failure. The remaining limitation is that a model can stop at an
+intermediate result even when the retained mandate describes more work.
+Reusing compacted TODO text as an authorization or adding automatic
+continuations would change the guard's contract; neither was done.
+
+## Candidate: retained mandate in the same execution
+
+The existing pre-idle check can now recover an ordinary user message and the
+latest successful Build checklist from the native rows kept by a local
+compaction. The two anchors must exist in the same session in the right
+sequence order. Only rows in the current native busy interval, after the
+native sequence sampled before the drain promotes its input, are eligible.
+A newer user turn, idle boundary, location change, Goal input, staged
+revert, missing anchor or closed checklist prevents reuse across that
+boundary. Boundaries are scanned in sequence order, even if their wall-clock
+timestamps precede the current busy time. Committed reverts remove their
+excluded native history. The guard
+does not parse the model's summary for a GO. On the reminder request only,
+the original is rendered through the native user-message path, including
+stored `text/plain` attachments. Unavailable or unsupported attachments
+fail closed. The runner samples the native session revision before loading
+the proof, then rechecks it, the busy interval, revert state and inbox
+immediately before provider dispatch under native inbox serialization.
+A reminder is local to the runner and is not carried as a
+normal continuation on move or reload. No fresh user message or separate
+state is persisted.
+
+The installed 2.3.2 binary produced zero reminders in the retained-mandate
+regression. Isolated arm64 candidates built from the pinned 2.3.2 and 2.4.4
+sources both passed `tests/best-completion-compaction.test.mjs`: same-execution
+retention with an original text attachment, missing mandate, stale,
+reverted and cancelled checklists, and the ordinary no-compaction path. In the retained
+case the scripted provider completed the authorized action, the native
+permission gate denied the protected write, and the open checklist did not
+cause a second reminder. This is a runtime regression, not evidence that a
+live model will always obey the reminder. A later drain without newly
+promoted user input cannot borrow the previous drain's compacted authority.
+In particular an idle followed by a new execution, as between `48024` and
+`48029`, is not bridged.
+
+For activation, use the existing archive-bound runtime qualification and
+package workflow. Do not copy a candidate over a running daemon; keep the
+installed package as the rollback point, switch only after active work is
+finished and rollout is authorized, and verify the installed manifest and
+runtime version before opening new work. Local arm64 qualification is not
+the release matrix or installation.

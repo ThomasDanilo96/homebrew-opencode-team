@@ -446,19 +446,24 @@ index 814781e..cb3111f 100644
        )
        return execution
 diff --git a/packages/core/src/session/runner/llm.ts b/packages/core/src/session/runner/llm.ts
-index 13a7e05..a7ea46c 100644
+index 13a7e05b7d5a4873ceeb666074967de98c7f6a13..8c3d2bd3007ee1c0936abd94792baa75c0c5145e 100644
 --- a/packages/core/src/session/runner/llm.ts
 +++ b/packages/core/src/session/runner/llm.ts
-@@ -2,7 +2,7 @@ export * as SessionRunnerLLM from "./llm.js"
+@@ -1,10 +1,11 @@
+ export * as SessionRunnerLLM from "./llm.js"
  
  import { Message } from "@opencode/ai/effect"
- import { and, desc, eq, inArray, sql } from "drizzle-orm"
+-import { and, desc, eq, inArray, sql } from "drizzle-orm"
 -import { Cause, Effect, Exit, FiberMap, Layer } from "effect"
-+import { Cause, DateTime, Effect, Exit, FiberMap, Layer } from "effect"
++import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from "drizzle-orm"
++import { Cause, DateTime, Effect, Exit, FiberMap, Layer, Schema } from "effect"
  import { Database } from "../../database/database.js"
  import { Bus } from "../../bus.js"
++import { EventSequenceTable } from "../../event/sql.js"
  import { CodeModeAgents } from "../../codemode/agents.js"
-@@ -43,8 +43,39 @@ import { MAX_STEPS_PROMPT } from "./max-steps.js"
+ import { Environment } from "../../environment/index.js"
+ import { Flag } from "../../flag.js"
+@@ -43,8 +44,39 @@ import { MAX_STEPS_PROMPT } from "./max-steps.js"
  const CONTINUE_AFTER_OUTPUT_LIMIT =
    "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces."
  
@@ -469,56 +474,128 @@ index 13a7e05..a7ea46c 100644
 +
  type DrainInput = Parameters<Interface["drain"]>[0]
  
-+function openChecklist(loaded: SessionContext.Loaded) {
-+  const busy = loaded.session.time.busy
-+  if (!busy || loaded.session.parentID || loaded.agent.id !== "build") return false
-+  const started = DateTime.toEpochMillis(busy)
++function checklistMandate(messages: readonly SessionMessage.MediaInfo[], started: number, retained = false) {
 +  let open: boolean | undefined
-+  for (let index = loaded.messages.length - 1; index >= 0; index--) {
-+    const message = loaded.messages[index]
++  for (let index = messages.length - 1; index >= 0; index--) {
++    const message = messages[index]
 +    if (!message) continue
-+    if (message.type === "synthetic" && message.metadata?.source === "goal") return false
-+    if (message.type === "user") return open === true && message.metadata?.source !== "goal"
++    if (retained && (message.type === "idle" || message.type === "location-switched")) return
++    if (message.type === "synthetic" && message.metadata?.source === "goal") return
++    if (message.type === "user") {
++      return open === true && message.metadata?.source !== "goal" &&
++        (!retained || DateTime.toEpochMillis(message.time.created) >= started) ? message : undefined
++    }
 +    if (open !== undefined || message.type !== "assistant" || message.agent !== "build"
-+      || DateTime.toEpochMillis(message.time.created) < started) continue
++      || (!retained && DateTime.toEpochMillis(message.time.created) < started)) continue
 +    const update = message.content.findLast((part) =>
 +      part.type === "tool" && part.name === "todowrite" && part.state.status === "completed",
 +    )
 +    if (update?.type !== "tool" || update.state.status !== "completed") continue
++    if (retained && DateTime.toEpochMillis(message.time.created) < started) return
 +    const todos = update.state.metadata?.todos
 +    open = Array.isArray(todos) && todos.some((todo: unknown) =>
 +      typeof todo === "object" && todo !== null && "status" in todo
 +      && (todo.status === "pending" || todo.status === "in_progress"),
 +    )
 +  }
-+  // If compaction removed the mandate, the remaining checklist is not enough.
-+  return false
 +}
 +
  const layer = Layer.effect(
    Service,
    Effect.gen(function* () {
-@@ -76,6 +107,9 @@ const layer = Layer.effect(
+@@ -67,6 +99,52 @@ const layer = Layer.effect(
+     // Title generation starts once input is visible and must not delay model execution.
+     const titles = yield* FiberMap.make<SessionSchema.ID, void, never>()
+
++    const completionVersion = (sessionID: SessionSchema.ID) => db.select({ seq: EventSequenceTable.seq })
++      .from(EventSequenceTable).where(eq(EventSequenceTable.aggregate_id, sessionID)).get().pipe(Effect.orDie)
++
++    // Only the native window retained by the current local checkpoint is eligible.
++    // Do not infer identity or checklist state from summary or recent text.
++    const completionMessages = Effect.fnUntraced(function* (loaded: SessionContext.Loaded, after: number | undefined, replay = false) {
++      const { session, agent, messages } = loaded
++      if (!session.time.busy || session.parentID || agent.id !== "build" || session.revert) return
++      const started = DateTime.toEpochMillis(session.time.busy)
++      if (messages.some((message) => message.type === "user")) {
++        return checklistMandate(messages, started) ? messages : undefined
++      }
++      if (after === undefined) return
++      const checkpoint = messages[0]
++      if (checkpoint?.type !== "compaction" || checkpoint.status !== "completed" || SessionHistory.isNativeCompaction(checkpoint)) return
++      const keepID = checkpoint.metadata?.keepID
++      if (!Schema.is(SessionMessage.ID)(keepID)) return
++      const anchors = yield* db
++        .select({ id: SessionMessageTable.id, seq: SessionMessageTable.seq })
++        .from(SessionMessageTable)
++        .where(and(eq(SessionMessageTable.session_id, session.id), inArray(SessionMessageTable.id, [keepID, checkpoint.id])))
++        .orderBy(asc(SessionMessageTable.seq))
++        .all()
++        .pipe(Effect.orDie)
++      const [start, end] = anchors
++      if (start?.id !== keepID || end?.id !== checkpoint.id) return
++      const rows = yield* db.select().from(SessionMessageTable).where(and(
++        eq(SessionMessageTable.session_id, session.id),
++        gte(SessionMessageTable.seq, start.seq), gt(SessionMessageTable.seq, after), lt(SessionMessageTable.seq, end.seq),
++        inArray(SessionMessageTable.type, ["user", "assistant", "synthetic", "idle", "location-switched"]),
++      )).orderBy(asc(SessionMessageTable.seq)).all().pipe(Effect.orDie)
++      const retained = yield* SessionHistory.decodeMessageRowsWithRefs(db, rows).pipe(
++        Effect.catch(() => Effect.succeed(undefined)),
++      )
++      if (!retained) return
++      const mandate = checklistMandate([...retained, ...messages], started, true)
++      if (!mandate) return
++      const original = yield* store.message(mandate.id)
++      if (original?.sessionID !== session.id || original.message.type !== "user") return
++      const files = original.message.files ?? []
++      if ((!original.message.text.trim() && !files.length) || files.some((file) => file.mime !== "text/plain" || !file.data)) return
++      // Render the verified original as user input, with its stored attachments.
++      // Do not persist it again or elevate it to a system instruction.
++      return replay ? [checkpoint, original.message, ...messages.slice(1)] : messages
++    })
++
+     // Each drain is one turn and starts its own trace, whatever fiber woke it.
+     const drain = Effect.fn("SessionRunner.drain", { root: true })(function* (input: DrainInput) {
+       const sessionID = input.sessionID
+@@ -76,6 +154,14 @@ const layer = Layer.effect(
        // that step, which records the next position, before the next handoff can happen.
        let step = at._tag === "Continue" ? at.step : 1
        let entering = true
 +      let completionChecked = at._tag !== "Fresh"
++      // Capture the durable sequence before this drain promotes its first input.
++      // A restart or a backwards clock cannot make an earlier mandate current.
++      const completionAfter = !completionChecked && process.env.OPENCODE_TEAM_BEST_COMPLETION === "1"
++        ? (yield* completionVersion(sessionID))?.seq
++        : undefined
 +      let completionReady = false
 +      let completionReminder = false
        if (at._tag === "Fresh" && !at.forced) {
          const pending = yield* SessionInbox.boundary(db, sessionID, reach(at, entering, promotable))
          if (pending._tag === "Empty" || pending._tag === "Parked") return DrainResult.Complete()
-@@ -122,7 +156,7 @@ const layer = Layer.effect(
+@@ -96,7 +182,8 @@ const layer = Layer.effect(
+               const pending = yield* inbox.serialized(
+                 sessionID,
+                 Effect.gen(function* () {
+-                  const next = yield* SessionInbox.boundary(db, sessionID, reach(at, entering, promotable))
++                  const position = completionReminder ? { _tag: "Continue" as const, step } : at
++                  const next = yield* SessionInbox.boundary(db, sessionID, reach(position, entering, promotable))
+                   if (next._tag !== "Control") return next
+                   const item = next.item
+                   if (item.type === "compaction")
+@@ -122,7 +209,7 @@ const layer = Layer.effect(
                  pending._tag === "Control"
                    ? pending.item.delivery === "steer"
                    : pending._tag === "Promote" && pending.items[0].delivery === "steer"
 -              if (at._tag !== "Continue" && !steered) {
-+              if (at._tag !== "Continue" && !completionReady && !steered) {
++              if (at._tag !== "Continue" && !completionReady && !completionReminder && !steered) {
                  entering = true
                  step = 1
                }
-@@ -181,14 +215,16 @@ const layer = Layer.effect(
-               if ((at._tag === "BetweenTurns" || (at._tag === "Fresh" && !at.forced)) && pending._tag !== "Promote") {
+@@ -178,17 +265,18 @@ const layer = Layer.effect(
+                 if (at._tag === "Fresh") at = { _tag: "Fresh", forced: false }
+                 continue
+               }
+-              if ((at._tag === "BetweenTurns" || (at._tag === "Fresh" && !at.forced)) && pending._tag !== "Promote") {
++              if (!completionReminder && (at._tag === "BetweenTurns" || (at._tag === "Fresh" && !at.forced)) && pending._tag !== "Promote") {
                  // Control-only drains such as a manual compaction never ran the model, so they skip the hook.
                  if (pending._tag === "Parked" || at._tag !== "BetweenTurns") return DrainResult.Complete()
 +                const background = yield* restore(SessionBackground.outstanding(jobs, store, sessionID))
@@ -526,7 +603,6 @@ index 13a7e05..a7ea46c 100644
 +                  completionChecked = true
 +                  completionReady = false
 +                  completionReminder = true
-+                  at = { _tag: "Continue", step }
 +                  continue
 +                }
                  // The Session would go idle; a plugin may admit input to keep this execution working.
@@ -541,19 +617,31 @@ index 13a7e05..a7ea46c 100644
                  if (!(yield* SessionInbox.has(db, sessionID, "input"))) return DrainResult.Complete()
                  continue
                }
-@@ -206,7 +242,10 @@ const layer = Layer.effect(
+@@ -198,7 +286,7 @@ const layer = Layer.effect(
+                   // Delivery re-plans after preparation; only a fresh turn's entry may take a queued prompt.
+                   const promoted = yield* inbox.promote(
+                     sessionID,
+-                    entering && at._tag !== "Continue" ? promotable : "steer",
++                    entering && at._tag !== "Continue" && !completionReminder ? promotable : "steer",
+                   )
+                   // A control admitted during context preparation owns this boundary.
+                   if (promoted === undefined) return undefined
+@@ -206,8 +294,12 @@ const layer = Layer.effect(
                      yield* FiberMap.run(titles, sessionID, title.generate(sessionID), {
                        onlyIfMissing: true,
                      })
 -                  if (promoted > 0) step = 1
+-                  return { _tag: "Ready" as const, context: yield* context.load(selected) }
 +                  if (promoted > 0) {
 +                    step = 1
 +                    completionReminder = false
 +                  }
-                   return { _tag: "Ready" as const, context: yield* context.load(selected) }
++                  const version = completionReminder ? yield* completionVersion(sessionID) : undefined
++                  return { _tag: "Ready" as const, context: yield* context.load(selected), version }
                  }),
                )
-@@ -219,9 +258,14 @@ const layer = Layer.effect(
+               if (ready) return ready
+@@ -219,9 +311,16 @@ const layer = Layer.effect(
        while (true) {
          const next = yield* advanceToStep()
          if (next._tag !== "Ready") return next
@@ -561,6 +649,8 @@ index 13a7e05..a7ea46c 100644
 +        const result = yield* runStep(next.context, step, input.interruption, {
 +          check: !completionChecked && process.env.OPENCODE_TEAM_BEST_COMPLETION === "1",
 +          remind: completionReminder,
++          after: completionAfter,
++          version: next.version,
 +        })
 +        completionReady = result === "check"
 +        completionReminder = false
@@ -570,24 +660,38 @@ index 13a7e05..a7ea46c 100644
          entering = false
        }
      })
-@@ -240,6 +284,7 @@ const layer = Layer.effect(
+@@ -240,6 +339,7 @@ const layer = Layer.effect(
        first: SessionContext.Loaded,
        step: number,
        interruption: DrainInput["interruption"],
-+      completion: { readonly check: boolean; readonly remind: boolean },
++      completion: { readonly check: boolean; readonly remind: boolean; readonly after?: number; readonly version?: { readonly seq: number } },
      ) {
        const sessionID = first.session.id
        let assistantMessageID = SessionMessage.ID.create()
-@@ -252,6 +297,8 @@ const layer = Layer.effect(
+@@ -250,8 +350,13 @@ const layer = Layer.effect(
+       let retryAttempt: number | undefined
+       while (true) {
          // Reuse boundary preparation once; retries refresh context without delivering more input.
++        // A reminder proof must be based on a projection loaded after this native revision.
++        const version = initial ? completion.version : completion.remind ? yield* completionVersion(sessionID) : undefined
++        if (completion.remind && !version) return "idle" as const
          const loaded = initial ?? (yield* prepareContext(sessionID).pipe(Effect.flatMap(context.load)))
          initial = undefined
-+        // A fresh load (including after compaction) may no longer contain the current checklist.
-+        if (completion.remind && !openChecklist(loaded)) return "idle" as const
++        const messages = completion.remind ? yield* completionMessages(loaded, completion.after, true) : loaded.messages
++        if (!messages) return "idle" as const
          const estimate = SessionCompaction.estimatePrompt(loaded)
          const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
          if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
-@@ -274,7 +321,7 @@ const layer = Layer.effect(
+@@ -266,7 +371,7 @@ const layer = Layer.effect(
+           model: loaded.model,
+           tools: loaded.tools,
+           initial: loaded.initial,
+-          messages: loaded.messages,
++          messages,
+         })
+         const prepared = yield* context.request
+           .primary({
+@@ -274,7 +379,7 @@ const layer = Layer.effect(
              agent: loaded.agent.id,
              model: loaded.model,
              tools: loaded.tools,
@@ -596,15 +700,27 @@ index 13a7e05..a7ea46c 100644
              messages: stepLimitReached
                ? [...transcript.messages, Message.assistant(MAX_STEPS_PROMPT)]
                : transcript.messages,
-@@ -303,6 +350,7 @@ const layer = Layer.effect(
+@@ -300,9 +405,19 @@ const layer = Layer.effect(
+           CodeModeAgents.sessionMarker(loaded.session.id, loaded.session.metadata)?.structured === true
+             ? CodeModeAgents.OUTPUT_TOOL
+             : undefined
++        // A steer, revert, move or any other native change during preparation invalidates the proof.
++        const admitReminder = version && inbox.serialized(sessionID, db.transaction(() => Effect.gen(function* () {
++          const live = yield* store.get(sessionID)
++          if (lifecycle.isClosed() || !live?.time.busy || live.revert ||
++            !loaded.session.time.busy || DateTime.toEpochMillis(live.time.busy) !== DateTime.toEpochMillis(loaded.session.time.busy)) return false
++          if (yield* SessionInbox.has(db, sessionID, "input")) return false
++          return (yield* completionVersion(sessionID))?.seq === version.seq
++        })).pipe(Effect.orDie))
          const outcome = yield* steps
            .attempt({
              isLocationClosed: lifecycle.isClosed,
 +            inspectStop: completion.check,
++            admit: admitReminder,
              interruption,
              handoffPrepared: pty.handoffPrepared,
              sessionID,
-@@ -343,7 +391,13 @@ const layer = Layer.effect(
+@@ -343,7 +458,13 @@ const layer = Layer.effect(
                yield* compaction.precompute(
                  store.context(sessionID).pipe(Effect.map((messages) => ({ ...loaded, messages }))),
                )
@@ -613,13 +729,13 @@ index 13a7e05..a7ea46c 100644
 +            if (
 +              completion.check && outcome.stopped &&
 +              (loaded.agent.info.steps === undefined || step + 1 < loaded.agent.info.steps) &&
-+              openChecklist(loaded)
++              (yield* completionMessages(loaded, completion.after))
 +            ) return "check" as const
 +            return "idle" as const
            }),
            Retry: Effect.fnUntraced(function* (outcome) {
              retryAttempt = outcome.decision.attempt
-@@ -381,7 +435,7 @@ const layer = Layer.effect(
+@@ -381,7 +502,7 @@ const layer = Layer.effect(
                    message: "Response still truncated after two output token limit continuations",
                  },
                })
@@ -659,7 +775,7 @@ index c725cba..ea2c11e 100644
          if (resolved) return resolved
          return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
 diff --git a/packages/core/src/session/runner/step.ts b/packages/core/src/session/runner/step.ts
-index 369b906..946a286 100644
+index 369b90656b4383293de04f087b6c6daa4a6c9cc6..ca8c77b757e2211fcdf6d20cdc743666f891243c 100644
 --- a/packages/core/src/session/runner/step.ts
 +++ b/packages/core/src/session/runner/step.ts
 @@ -29,7 +29,7 @@ import { createStreamEventPublisher } from "./publish-stream-event.js"
@@ -671,15 +787,24 @@ index 369b906..946a286 100644
    Retry: {
      readonly error: SessionError.Error
      readonly decision: SessionRunnerRetry.Decision
-@@ -43,6 +43,7 @@ export const Outcome = Data.taggedEnum<Outcome>()
+@@ -43,6 +43,8 @@ export const Outcome = Data.taggedEnum<Outcome>()
  
  interface Input {
    readonly isLocationClosed: () => boolean
 +  readonly inspectStop?: boolean
++  readonly admit?: Effect.Effect<boolean>
    /** Why the execution is being interrupted, once it is: `"user"` when someone stopped it. */
    readonly interruption?: () => "user" | "shutdown" | undefined
    /** Whether this server is handing its process daemon over to the next one (see `PersistentPty.handoffPrepared`). */
-@@ -343,7 +344,10 @@ export const make = Effect.gen(function* () {
+@@ -172,6 +174,7 @@ export const make = Effect.gen(function* () {
+     // Keep the final tool and Step events uninterruptible, even when the work itself is cancelled.
+     return yield* Effect.uninterruptibleMask((restore) =>
+       Effect.gen(function* () {
++        if (input.admit && !(yield* restore(input.admit))) return Outcome.Completed({ needsContinuation: false })
+         const stream = yield* restore(providerStream).pipe(Effect.exit)
+         const streamFailure = Option.getOrUndefined(Exit.findErrorOption(stream))
+         const streamInterrupted = Exit.hasInterrupts(stream)
+@@ -343,7 +346,10 @@ export const make = Effect.gen(function* () {
          const needsContinuation =
            !endsTurn && input.prepared.request.toolChoice?.type !== "none" && record.needsContinuation
          if (record.finish?.finish === "length") return Outcome.OutputLimit({ needsContinuation })
