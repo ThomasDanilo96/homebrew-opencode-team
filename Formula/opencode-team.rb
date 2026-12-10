@@ -50,7 +50,9 @@ class OpencodeTeam < Formula
     # END TEAM RUNTIME
     zsh_completion.install "completions/_opencode-team"
     libexec.install "bin", "completions", "shared", "VERSION", "Formula", ".github"
-    (libexec/"teams").install "teams/claudecode-best"
+    # The stable formula keeps installing the previous archive until promotion.
+    claudecode = File.directory?("teams/claudecode-best")
+    (libexec/"teams").install "teams/claudecode-best" if claudecode
     (libexec/"tests").install Dir["tests/*.{mjs,py,sh}"], "tests/README.md"
     (libexec/"tests/guardrail").install Dir["tests/guardrail/*"]
     (bin/"opencode-team").write <<~EOS
@@ -60,7 +62,7 @@ class OpencodeTeam < Formula
     EOS
     chmod 0755, bin/"opencode-team"
     # ClaudeCode BEST is qualified on macOS only.
-    return unless OS.mac?
+    return unless claudecode && OS.mac?
 
     (bin/"claudecode").write <<~EOS
       #!/bin/bash
