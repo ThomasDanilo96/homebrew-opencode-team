@@ -133,10 +133,10 @@ setup() {
   node_prefix="$(brew --prefix node@22)"
   [[ -x $node_prefix/bin/node ]] || die 'node@22 is missing: brew install node@22'
   mkdir -p "$profile"/{agents,codex,handoff,serena,bin,fallback,runtime}
-  # Used only when the user has no node of their own on PATH.
+  # Setup, launcher and hook use this node@22, never an arbitrary one on PATH.
   ln -sfn "$node_prefix/bin/node" "$profile/fallback/node"
   ln -sfn "$node_prefix/bin/npx" "$profile/fallback/npx"
-  export PATH="$profile/bin:$HOME/.local/bin:$PATH:$profile/fallback"
+  export PATH="$profile/bin:$HOME/.local/bin:$node_prefix/bin:$PATH"
 
   if [[ ! -x $claude ]]; then
     echo "Installing Claude Code $claude_version with the official native installer"
@@ -152,7 +152,10 @@ setup() {
     echo "Installing Codex CLI $codex_version inside the BEST profile"
     PATH="$node_prefix/bin:$PATH" "$node_prefix/bin/npm" install --silent --no-fund --no-audit \
       --prefix "$profile/runtime/codex" "@openai/codex@$codex_version"
-    ln -sfn "$profile/runtime/codex/node_modules/.bin/codex" "$profile/bin/codex"
+    rm -f "$profile/bin/codex"
+    printf '#!/bin/bash\nexec %q %q "$@"\n' "$profile/fallback/node" \
+      "$profile/runtime/codex/node_modules/@openai/codex/bin/codex.js" >"$profile/bin/codex"
+    chmod 700 "$profile/bin/codex"
   fi
 
   if [[ $("$profile/bin/serena" --version 2>/dev/null) != *"$serena_version"* ]]; then

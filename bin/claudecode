@@ -6,7 +6,7 @@ shift
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
 export CLAUDE_CONFIG_DIR="$HOME/.config/claudecode/best"
-# bin: tools installed by setup. fallback: node, only if the user has none.
+# bin: tools installed by setup. fallback: node@22, for sessions without node.
 export PATH="$CLAUDE_CONFIG_DIR/bin:$HOME/.local/bin:$PATH:$CLAUDE_CONFIG_DIR/fallback"
 while IFS= read -r name; do
   case "$name" in
@@ -20,7 +20,7 @@ umask 077
 case "${1:-}" in
   setup|uninstall|desktop) exec /bin/bash "$root/teams/claudecode-best/setup.sh" "$@" ;;
 esac
-for file in settings.json CLAUDE.md codex/config.toml; do
+for file in settings.json CLAUDE.md codex/config.toml fallback/node; do
   [[ -f "$CLAUDE_CONFIG_DIR/$file" ]] || { echo "BEST profile missing $file; run: claudecode best setup" >&2; exit 1; }
 done
 
@@ -54,7 +54,7 @@ case "${1:-}" in
     exec "$0" best --remote-control "$@" ;;
 esac
 
-if ! "$claude" auth status | node -e '
+if ! "$claude" auth status | "$CLAUDE_CONFIG_DIR/fallback/node" -e '
   const a = JSON.parse(require("fs").readFileSync(0, "utf8"));
   process.exit(a.loggedIn && a.authMethod === "claude.ai" && a.apiProvider === "firstParty" && ["pro", "max", "team", "enterprise"].includes(a.subscriptionType) ? 0 : 1);
 '; then

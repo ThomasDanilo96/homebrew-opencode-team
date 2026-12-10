@@ -10,6 +10,9 @@ unset ZDOTDIR CLAUDE_CONFIG_DIR CODEX_HOME
 profile="$HOME/.config/claudecode/best"
 check() { echo "check: $1"; shift; "$@" >/dev/null || { echo "FAILED"; exit 1; }; }
 
+# A broken or foreign node on PATH must not affect the product.
+mkdir -p "$home/broken" && printf '#!/bin/sh\nexit 134\n' >"$home/broken/node" && chmod 755 "$home/broken/node"
+export PATH="$home/broken:$PATH"
 "$launcher" best setup
 mkdir -p "$profile/projects/p" && echo keep >"$profile/projects/p/session.jsonl"
 echo keep >"$profile/codex/auth.json"

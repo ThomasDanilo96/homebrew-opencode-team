@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PATH=\"$PATH:$HOME/.config/claudecode/best/fallback\" node \"$HOME/.config/claudecode/best/handoff/handoff.mjs\" || { echo 'AI Handoff non disponibile.' >&2; exit 2; }",
+            "command": "\"$HOME/.config/claudecode/best/fallback/node\" \"$HOME/.config/claudecode/best/handoff/handoff.mjs\" || { echo 'AI Handoff non disponibile.' >&2; exit 2; }",
             "timeout": 60
           }
         ]
