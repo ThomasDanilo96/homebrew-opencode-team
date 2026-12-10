@@ -62,7 +62,8 @@ class OpencodeTeam < Formula
     EOS
     chmod 0755, bin/"opencode-team"
     # ClaudeCode BEST is qualified on macOS only.
-    return unless claudecode && OS.mac?
+    return unless claudecode
+    return unless OS.mac?
 
     (bin/"claudecode").write <<~EOS
       #!/bin/bash
