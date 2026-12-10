@@ -1,5 +1,5 @@
 class OpencodeTeam < Formula
-  desc "Isolated BEST and FREE profiles for native OpenCode V2"
+  desc "Isolated BEST and FREE profiles for OpenCode V2 and Claude Code"
   homepage "https://github.com/ThomasDanilo96/homebrew-opencode-team"
   url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.15.tar.gz"
   sha256 "dbccd5cc17a55d351a27f7177e39f76fb62038ddcf62e3429c386fd0eb862151"
@@ -50,6 +50,7 @@ class OpencodeTeam < Formula
     # END TEAM RUNTIME
     zsh_completion.install "completions/_opencode-team"
     libexec.install "bin", "completions", "shared", "VERSION", "Formula", ".github"
+    (libexec/"teams").install "teams/claudecode-best"
     (libexec/"tests").install Dir["tests/*.{mjs,py,sh}"], "tests/README.md"
     (libexec/"tests/guardrail").install Dir["tests/guardrail/*"]
     (bin/"opencode-team").write <<~EOS
@@ -58,6 +59,14 @@ class OpencodeTeam < Formula
       exec "#{opt_prefix}/libexec/bin/opencode-team" "$@"
     EOS
     chmod 0755, bin/"opencode-team"
+    # ClaudeCode BEST is qualified on macOS only.
+    return unless OS.mac?
+
+    (bin/"claudecode").write <<~EOS
+      #!/bin/bash
+      exec "#{opt_prefix}/libexec/bin/claudecode" "$@"
+    EOS
+    chmod 0755, bin/"claudecode"
   end
 
   test do
@@ -96,6 +105,8 @@ class OpencodeTeam < Formula
     # Homebrew already sandboxes this block. Release CI runs the complete
     # installed guardrail smoke separately: macOS cannot nest Seatbelt profiles.
     assert_predicate libexec/"tests/guardrail/profile.sb", :file?
+    assert_predicate libexec/"teams/claudecode-best/setup.sh", :file?
+    assert_match "Usage: claudecode best", shell_output("#{bin}/claudecode 2>&1", 2) if OS.mac?
     external_path = testpath/"unrelated-working-directory"
     external_path.mkpath
     Dir.chdir(external_path) do

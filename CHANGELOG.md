@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.16
+
+- Add ClaudeCode BEST (`claudecode best`) for macOS on Apple silicon: an isolated native Claude Code profile with the official Codex plugin, pinned skills and MCP servers, status line and AI Handoff. Run `claudecode best setup` after installing; see `docs/claudecode-best.md`.
+- OpenCode BEST and FREE behaviour and runtime (OpenCode V2 2.4.4) are unchanged.
+
 ## 0.3.15
 
 - Candidate runtime: OpenCode V2 2.4.4. Keep Team and upstream versions separate.

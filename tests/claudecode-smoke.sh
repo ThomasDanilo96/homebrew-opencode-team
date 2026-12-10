@@ -1,0 +1,70 @@
+#!/bin/bash
+# Installs ClaudeCode BEST into a throwaway HOME, twice, then uninstalls it.
+# Needs network. No credentials, no inference.
+set -euo pipefail
+launcher="${1:-$(cd "$(dirname "$0")/.." && pwd)/bin/claudecode}"
+home="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$home"' EXIT
+export HOME="$home" USER="${USER:-smoke}"
+unset ZDOTDIR CLAUDE_CONFIG_DIR CODEX_HOME
+profile="$HOME/.config/claudecode/best"
+check() { echo "check: $1"; shift; "$@" >/dev/null || { echo "FAILED"; exit 1; }; }
+
+"$launcher" best setup
+mkdir -p "$profile/projects/p" && echo keep >"$profile/projects/p/session.jsonl"
+echo keep >"$profile/codex/auth.json"
+jq '.tui = "default" | .fastMode = true' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
+echo '[projects."/x"]' >>"$profile/codex/config.toml"
+echo custom >>"$profile/CLAUDE.md"
+echo mine >"$profile/commands/handoff-notes.md"
+"$launcher" best setup
+
+check 'edited instructions saved' grep -qx custom "$profile"/CLAUDE.md.backup-*
+check 'user preference kept' jq -e '.tui == "default"' "$profile/settings.json"
+check 'billing guard restored' jq -e '.fastMode == false' "$profile/settings.json"
+check 'codex state kept' grep -q '^\[projects' "$profile/codex/config.toml"
+check 'single codex model' test "$(grep -c '^model = ' "$profile/codex/config.toml")" = 1
+for skill in frontend-design impeccable design-taste-frontend redesign-existing-projects tdd-workflow \
+  verification-loop security-review project-documentation documentation-lookup; do
+  check "skill $skill" test -f "$profile/skills/$skill/SKILL.md"
+done
+check 'eight handoff commands' test "$(grep -l 'L.hook AI Handoff' "$profile"/commands/*.md | wc -l | tr -d ' ')" = 8
+claude() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" "$@"; }
+# A real MCP handshake with each registered server.
+handshake() {
+  "$profile/fallback/node" - "$profile/.claude.json" "$1" <<'JS'
+const [file, name] = process.argv.slice(2);
+const server = require(file).mcpServers[name];
+const child = require('child_process').spawn(server.command, server.args,
+  { env: { ...process.env, ...server.env }, stdio: ['pipe', 'pipe', 'ignore'] });
+const done = code => { child.kill(); process.exit(code); };
+setTimeout(() => done(1), 120000);
+child.on('exit', () => process.exit(1));
+child.stdout.on('data', data => { if (String(data).includes('"serverInfo"')) done(0); });
+child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {
+  protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'smoke', version: '1' } } })}\n`);
+JS
+}
+check 'serena MCP' handshake serena
+check 'playwright MCP' handshake playwright
+plugins="$(claude plugin list --json)"
+check 'codex plugin 1.0.6' jq -e 'any(.[]; .id == "codex@openai-codex" and .version == "1.0.6" and .enabled)' <<<"$plugins"
+check 'codex runs' env PATH="$profile/bin:$HOME/.local/bin:$PATH" codex --version
+line="$(echo '{"session_id":"s","model":{"display_name":"Sonnet"},"effort":{"level":"medium"},"cwd":"/tmp"}' | bash "$profile/statusline.sh")"
+check 'statusline' grep -q Sonnet <<<"$line"
+hook="$(echo '{"session_id":"00000000-smoke","prompt":"/handoff","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
+  PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")")"
+check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$hook"
+if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi
+check 'sign-in required' grep -q 'sign-in required' <<<"$out"
+"$launcher" best desktop enable && "$launcher" best desktop enable
+check 'one desktop block' test "$(grep -c '>>> claudecode best' "$HOME/.zprofile")" = 1
+
+"$launcher" best uninstall
+check 'user command kept' test -f "$profile/commands/handoff-notes.md"
+check 'sessions kept' test -f "$profile/projects/p/session.jsonl"
+check 'codex login kept' test -f "$profile/codex/auth.json"
+check 'skills removed' test ! -e "$profile/skills/impeccable"
+check 'status line removed' jq -e 'has("statusLine") | not' "$profile/settings.json"
+check 'desktop block removed' test "$(grep -c claudecode "$HOME/.zprofile")" = 0
+echo 'CLAUDECODE BEST SMOKE: PASS'

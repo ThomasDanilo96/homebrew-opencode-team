@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+
+[[ ${1:-} == best ]] || { echo 'Usage: claudecode best [setup|uninstall|desktop|Claude Code arguments]' >&2; exit 2; }
+shift
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+export CLAUDE_CONFIG_DIR="$HOME/.config/claudecode/best"
+# bin: tools installed by setup. fallback: node, only if the user has none.
+export PATH="$CLAUDE_CONFIG_DIR/bin:$HOME/.local/bin:$PATH:$CLAUDE_CONFIG_DIR/fallback"
+while IFS= read -r name; do
+  case "$name" in
+    ANTHROPIC_*|OPENAI_*|OPENCODE_*|SERENA_HOME|CODEX_*|CLAUDE_CODE_USE_*|CLAUDE_CODE_OAUTH_TOKEN|CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC|CLAUDE_CODE_DISABLE_FEATURE_FLAGS|CLAUDE_CODE_EFFORT_LEVEL)
+      unset "$name" ;;
+  esac
+done < <(compgen -e)
+export CLAUDE_CODE_DISABLE_FAST_MODE=1 DISABLE_AUTOUPDATER=1
+export CODEX_HOME="$CLAUDE_CONFIG_DIR/codex"
+umask 077
+case "${1:-}" in
+  setup|uninstall|desktop) exec /bin/bash "$root/teams/claudecode-best/setup.sh" "$@" ;;
+esac
+for file in settings.json CLAUDE.md codex/config.toml; do
+  [[ -f "$CLAUDE_CONFIG_DIR/$file" ]] || { echo "BEST profile missing $file; run: claudecode best setup" >&2; exit 1; }
+done
+
+if [[ -f "$root/VERSION" ]] && ! cmp -s "$root/VERSION" "$CLAUDE_CONFIG_DIR/.installed-version"; then
+  echo 'ClaudeCode BEST was updated: run claudecode best setup to apply it.' >&2
+fi
+
+claude="$HOME/.local/bin/claude"
+codex="$(command -v codex)" || { echo 'Codex CLI not found; run: claudecode best setup' >&2; exit 1; }
+verify_billing=0
+billing_marker="$CLAUDE_CONFIG_DIR/no-extra-usage-confirmed"
+case "${1:-}" in
+  auth)
+    case "${2:-}" in
+      status) exec "$claude" auth status ;;
+      login) rm -f "$billing_marker"; exec "$claude" auth login --claudeai ;;
+      *) echo 'Use claudecode best auth login or auth status.' >&2; exit 2 ;;
+    esac ;;
+  codex)
+    case "${2:-}:${3:-}" in
+      login:status) exec "$codex" login status ;;
+      login:''|login:--device-auth) rm -f "$billing_marker"; exec "$codex" login "${@:3}" ;;
+      *) echo 'Use claudecode best codex login [--device-auth] or codex login status.' >&2; exit 2 ;;
+    esac ;;
+  confirm-no-extra-usage)
+    [[ $# == 1 ]] || exit 2
+    verify_billing=1 ;;
+  --help|--version|doctor|plugin|mcp) exec "$claude" "$@" ;;
+  remote-control|rc)
+    shift
+    exec "$0" best --remote-control "$@" ;;
+esac
+
+if ! "$claude" auth status | node -e '
+  const a = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  process.exit(a.loggedIn && a.authMethod === "claude.ai" && a.apiProvider === "firstParty" && ["pro", "max", "team", "enterprise"].includes(a.subscriptionType) ? 0 : 1);
+'; then
+  echo 'Claude subscription sign-in required: claudecode best auth login' >&2
+  exit 1
+fi
+if [[ $("$codex" login status 2>&1) != 'Logged in using ChatGPT' ]]; then
+  echo 'Sign into the dedicated Codex profile: claudecode best codex login' >&2
+  exit 1
+fi
+if [[ $verify_billing == 1 ]]; then
+  cat <<'EOF'
+Check both accounts before confirming:
+  - Claude (claude.ai settings): usage credits / extra usage are OFF.
+  - Codex (ChatGPT settings): no paid credits and no automatic reload.
+This only records your check; it cannot monitor billing.
+EOF
+  read -r -p 'Type yes if both are true: ' answer || answer=
+  [[ $answer == yes ]] || { echo 'Not recorded.' >&2; exit 1; }
+  : > "$billing_marker"
+  echo 'Recorded operator confirmation for Claude usage credits and Codex paid credits.'
+  exit
+fi
+[[ -f "$billing_marker" ]] || {
+  echo 'Verify Claude usage credits are off and Codex has no paid credits or auto-reload, then run: claudecode best confirm-no-extra-usage' >&2
+  exit 1
+}
+
+for arg in "$@"; do
+  case "$arg" in
+    --settings|--settings=*|--setting-sources|--setting-sources=*|--dangerously-skip-permissions|--allow-dangerously-skip-permissions|bypassPermissions|--permission-mode=bypassPermissions)
+      echo "Unsupported BEST override: $arg" >&2; exit 2 ;;
+  esac
+done
+exec "$claude" --setting-sources user --settings "$CLAUDE_CONFIG_DIR/settings.json" "$@"

@@ -81,7 +81,7 @@ jobs:
           bash tests/guardrail/runner.sh
           ruby -c Formula/opencode-team.rb
           ruby -c .github/scripts/render-staging-formula.rb
-          bash -n bin/opencode-team tests/setup-smoke.sh
+          bash -n bin/opencode-team tests/setup-smoke.sh bin/claudecode teams/claudecode-best/setup.sh tests/claudecode-smoke.sh
           zsh -n completions/_opencode-team
           node --check shared/profiles.mjs
 
@@ -194,6 +194,7 @@ jobs:
           gitleaks dir "$package_root"
           bash "$package_root/tests/guardrail/runner.sh" smoke
           bundle="$RUNNER_TEMP/opencode-team-$version-handoff"
+          bash "$package_root/tests/claudecode-smoke.sh" "$(brew --prefix)/bin/claudecode"
           cmp "$bundle/opencode-team-staging.rb" "$(brew --repo opencode-team/staging)/Formula/opencode-team-staging.rb"
           ruby .github/scripts/render-staging-formula.rb --verify "$bundle" "$GITHUB_SHA" "$CANDIDATE_ARCHIVE_SHA256" "$PWD"
           echo "RELEASE_PREPARATION=PASS commit=$GITHUB_SHA sha256=$CANDIDATE_ARCHIVE_SHA256 installation=CI_ONLY"
@@ -389,6 +390,10 @@ jobs:
           package_root="$(brew --prefix opencode-team)/libexec"
           bash "$package_root/tests/guardrail/runner.sh" smoke
           gitleaks dir "$package_root"
+
+      - name: ClaudeCode BEST clean install, update and uninstall
+        timeout-minutes: 20
+        run: bash "$(brew --prefix opencode-team)/libexec/tests/claudecode-smoke.sh" "$(brew --prefix)/bin/claudecode"
 
       - name: Formula test and audit
         timeout-minutes: 10

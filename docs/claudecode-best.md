@@ -1,0 +1,228 @@
+# ClaudeCode BEST
+
+An opinionated, isolated profile for Anthropic's native
+[Claude Code](https://code.claude.com/docs): a Sonnet coordinator, read-only
+Haiku scouting, OpenAI Codex through its official plugin, selected skills and
+MCP servers, a status line and an offline handoff report. One command:
+`claudecode best`.
+
+![ClaudeCode BEST at startup](images/claudecode-best-start.png)
+
+![A session with the two-line status line](images/claudecode-best-session.png)
+
+Both images are real terminal output of a session in a demo folder, rendered with
+xterm.js. Account details are hidden and subscription quotas were left out.
+
+## ClaudeCode BEST and OpenCode BEST
+
+| | ClaudeCode BEST | OpenCode BEST |
+| --- | --- | --- |
+| Command | `claudecode best` | `opencode-team best` |
+| Runtime | Native Claude Code | OpenCode V2, Team build |
+| Coordinator and workers | Claude Sonnet, Haiku, Codex | OpenAI Sol and Go workers |
+| Accounts | Claude subscription and ChatGPT | OpenAI and OpenCode Go |
+| Routing | Written instructions | Quota Governor |
+| Platforms | macOS 26, Apple silicon | macOS arm64, Linux |
+
+They ship in the same Homebrew formula and keep separate configuration,
+credentials and sessions. ClaudeCode BEST has no quota governor.
+
+## Requirements
+
+- macOS 26 on Apple silicon. Nothing else is qualified; on Linux the formula
+  installs OpenCode Team only.
+- Homebrew. The formula brings Git, Node.js 22 and uv; `jq` is part of macOS.
+- A Claude subscription that includes Claude Code, and a ChatGPT plan that
+  includes Codex. Qualification used Claude Pro. Max, Team and Enterprise
+  sign-ins are accepted but were not tested. API keys are not supported.
+- Network access during setup.
+
+Which models and how much usage you get depend on your plans. Opus, GPT-6.2 Sol,
+GPT-6 Luna and GPT-6.2 Astra may not all be available to you.
+
+## Install
+
+```sh
+brew tap ThomasDanilo96/opencode-team
+brew trust --formula ThomasDanilo96/opencode-team/opencode-team
+brew install ThomasDanilo96/opencode-team/opencode-team
+claudecode best setup
+```
+
+`setup` writes the profile in `~/.config/claudecode/best` and can be run again at
+any time. It installs, only when missing:
+
+- Claude Code 2.1.341 with Anthropic's native installer (`~/.local/bin/claude`).
+  An older native install is refused: run `~/.local/bin/claude update`.
+- Codex CLI 0.176.0 inside the profile, unless a recent `codex` is on `PATH`.
+- Serena 1.7.0, the Playwright Chromium browser, the skills and the Codex plugin
+  1.0.6.
+
+## Sign in and start
+
+Use your own accounts. Credentials are never part of the package.
+
+```sh
+claudecode best auth login
+claudecode best codex login          # add --device-auth if you need it
+claudecode best confirm-no-extra-usage
+cd your-project && claudecode best
+```
+
+`confirm-no-extra-usage` asks you to check that Claude usage credits are off and
+that Codex has neither paid credits nor automatic reload. It records your answer;
+it cannot monitor billing. Signing in again through the launcher clears it.
+
+The launcher also removes API-key and provider variables from the environment,
+requires a claude.ai subscription and a ChatGPT login, keeps fast mode off and
+refuses permission bypass. An in-session `/login`, a plain `codex login`, Desktop
+and later billing changes are outside its checks.
+
+## Update
+
+```sh
+brew update
+brew upgrade ThomasDanilo96/opencode-team/opencode-team
+claudecode best setup
+```
+
+This also updates OpenCode Team. The launcher reminds you when `setup` is
+pending. Updates keep logins, sessions, memory and your preferences (model,
+language, view, notifications, Codex model). Billing, permission, hook and status
+line settings are reset to the product values. An edited `CLAUDE.md` is saved as
+`CLAUDE.md.backup-*` before being replaced. Your own MCP servers named `serena`
+or `playwright` are left alone.
+
+Claude Code's auto-updater is off inside this profile; update it deliberately
+with `~/.local/bin/claude update`.
+
+## Uninstall
+
+```sh
+claudecode best uninstall
+```
+
+This removes the components that `setup` added and the Desktop block. Logins,
+sessions, memory, Codex history and handoff reports stay in
+`~/.config/claudecode/best`. Claude Code itself, the Playwright browser cache,
+`~/.impeccable` and the uv cache stay too. `brew uninstall opencode-team` also
+removes OpenCode Team.
+
+## Claude Desktop and iPhone
+
+Optional, and never changed by `setup`:
+
+```sh
+claudecode best desktop enable    # or: disable
+```
+
+`enable` adds a marked block to `~/.zprofile` that points Desktop's **Code** tab
+at this profile; quit and reopen Desktop. It affects only Desktop, and does
+nothing if you already have such a block. It replaces the `~/.claude` profile you
+may be using in Desktop until you disable it.
+
+In Desktop's Code settings keep **Allow bypass permissions mode** off. Desktop
+signs in separately, remembers its own model and permission choices, and may list
+models that need paid credits. It does **not** run the launcher's sign-in or
+billing checks and also loads project settings and Desktop connectors. Keep
+usage credits off on the account. Desktop does not show the status line.
+
+For iPhone, open **Code** in the Claude app with the same account. Remote Control
+starts automatically (`remoteControlAtStartup`; set it to `false` in
+`settings.json` to turn it off). The Mac must stay on, and its tools are used.
+
+Verified: the same environment block with Desktop 18.57950.2 on one Mac. The
+`desktop` command itself is tested only for its file edits, and handoff commands
+from iPhone are not verified.
+
+## Models and routing
+
+| Role | Model |
+| --- | --- |
+| Coordinator | Claude Sonnet, Medium effort |
+| Read-only scout | Claude Haiku |
+| Escalation | Claude Opus, on concrete complexity |
+| Bounded implementation | GPT-6 Luna |
+| Debugging, review, security (default) | GPT-6.2 Sol |
+| Exceptional escalation | GPT-6.2 Astra |
+
+The Codex plugin has one default model, set in the profile's
+`codex/config.toml`; change it there if your plan lacks it. The profile
+`CLAUDE.md` tells Claude when to pass `--model`. This is an instruction, not an
+enforced router. `/codex:rescue`, `/codex:review`,
+`/codex:adversarial-review`, `/codex:status` and `/codex:result` work as in the
+official plugin. Do not enable its review gate.
+
+## Skills and MCP
+
+| Component | Version | Used for | License |
+| --- | --- | --- | --- |
+| Serena MCP | `serena-agent` 1.7.0 | semantic code navigation | MIT (package metadata) |
+| Playwright MCP | `@playwright/mcp` 0.0.83 | isolated headless UI checks | Apache-2.0 |
+| Context7 CLI | `ctx7` 0.8.1, on demand | library documentation | MIT |
+| `documentation-lookup` | in this repository, adapted from Context7 | when to use Context7 | MIT |
+| `project-documentation` | in this repository | project docs | MIT |
+| `frontend-design` | `anthropics/skills` `41bbe19` | new interfaces | Apache-2.0 |
+| `design-taste-frontend` | taste-skill v2.1.5 | art direction | MIT |
+| `redesign-existing-projects` | taste-skill v2.1.0 | improving interfaces | MIT |
+| `impeccable` | skill-v4.13.7 | audit, accessibility, polish | Apache-2.0 |
+| `tdd-workflow`, `verification-loop`, `security-review` | ECC `b92f181` | engineering checks | MIT |
+| Codex plugin | `openai/codex-plugin-cc` 1.0.6 | Codex delegation | Apache-2.0 |
+| Codex CLI | 0.176.0 or later | Codex runtime | Apache-2.0 |
+
+Third-party components are not copied into this repository: `setup` downloads
+them from their publishers at the versions above, with their license files where
+the publisher ships them. Claude Code is Anthropic's proprietary software under
+Anthropic's terms. Newer Serena releases use a different license; the pinned
+version is not upgraded automatically.
+
+Design skills are picked by task, one at a time. taste-skill 2.5.x is not used
+because it adds a `Stop` hook, large assets and mandatory animations. impeccable
+downloads its engine (checksum pinned) to `~/.impeccable` on first use; its
+telemetry, update check and engine network requests are disabled, and no
+impeccable plugin or hook is installed. `design-taste-frontend` needs Chrome or
+Chromium for its inspector and can download public-domain images. These skills
+may write `.impeccable/` or `.taste-skill/` in a project; keep them out of Git.
+
+## Project documentation
+
+The profile keeps each repository's `AGENTS.md` and `docs/` current during
+normal work, **written in Italian**, without `/init`. Read-only requests write
+nothing. It is an instruction, not a hook, so it can be missed.
+
+The CLI starts with `--setting-sources user`: a project's `CLAUDE.md`,
+`AGENTS.md` and `.claude/` are not loaded automatically (Claude is told to read
+the first two). Desktop loads them natively.
+
+## AI Handoff
+
+| Scope | Markdown | JSON |
+| --- | --- | --- |
+| Latest assignment | `/handoff`, `/copia-resoconto` | `/handoff-json` |
+| Whole session | `/handoff-sessione` | `/handoff-sessione-json` |
+| Since the last confirmed copy | `/handoff-incrementale` | `/handoff-incrementale-json` |
+
+`/handoff-confirm` advances the checkpoint. A hook builds the report from the
+current session and blocks the command, so no model request is made. The report
+goes to the clipboard and to `~/.config/claudecode/best/handoff/reports/`; add
+`mostra` to also print it. Pending permission prompts are not recorded, Claude
+quota is the last status line reading, and Codex entries cover only jobs the
+plugin recorded for that session.
+
+## Language, view and status line
+
+The profile answers in Italian and starts in the fullscreen, verbose view with a
+Tokyo Night two-line status line: model, effort, project, Git state, context,
+session time and, after the first response, subscription quotas. Change
+`language`, `tui` or `viewMode` in the profile's `settings.json`; updates keep
+your choice.
+
+## Known limits
+
+- Routing, skill selection and documentation are instructions, not guarantees.
+- Billing protection is a set of local checks plus your own confirmation.
+- Sessions of other Claude Code profiles are not migrated.
+- Active subagents and Codex jobs are not shown in the status line.
+- The official Codex transfer does not accept this profile's transcripts.
+- An older hand-made `~/.local/bin/claudecode` shadows the Homebrew command;
+  remove it to receive updates.

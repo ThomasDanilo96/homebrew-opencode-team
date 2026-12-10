@@ -1,0 +1,4 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+model_provider = "openai"
+forced_login_method = "chatgpt"
