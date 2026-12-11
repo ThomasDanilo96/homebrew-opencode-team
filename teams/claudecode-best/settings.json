@@ -20,6 +20,18 @@
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.config/claudecode/best/fallback/node\" \"$HOME/.config/claudecode/best/handoff/compaction.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "UserPromptExpansion": [
       {
         "matcher": "^(handoff.*|copia-resoconto)$",

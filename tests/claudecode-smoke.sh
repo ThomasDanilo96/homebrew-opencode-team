@@ -18,12 +18,18 @@ mkdir -p "$profile/projects/p" && echo keep >"$profile/projects/p/session.jsonl"
 echo keep >"$profile/codex/auth.json"
 jq '.tui = "default" | .fastMode = true' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 echo '[projects."/x"]' >>"$profile/codex/config.toml"
+# The user's own hooks, one sharing a group with a product hook.
+jq '.hooks.SessionStart[0].hooks += [{type:"command",command:"echo mio-accanto"}]
+  | .hooks.SessionStart += [{matcher:"startup",hooks:[{type:"command",command:"./handoff/compaction.mjs"}]}]' \
+  "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 echo custom >>"$profile/CLAUDE.md"
 echo mine >"$profile/commands/handoff-notes.md"
 "$launcher" best setup
 
 check 'edited instructions saved' grep -qx custom "$profile"/CLAUDE.md.backup-*
 check 'user preference kept' jq -e '.tui == "default"' "$profile/settings.json"
+mine='[.hooks.SessionStart[].hooks[].command | select(. == "echo mio-accanto" or . == "./handoff/compaction.mjs")] | length == 2'
+check 'user hooks kept on update' jq -e "$mine" "$profile/settings.json"
 check 'billing guard restored' jq -e '.fastMode == false' "$profile/settings.json"
 check 'codex state kept' grep -q '^\[projects' "$profile/codex/config.toml"
 check 'single codex model' test "$(grep -c '^model = ' "$profile/codex/config.toml")" = 1
@@ -58,6 +64,8 @@ check 'statusline' grep -q Sonnet <<<"$line"
 hook="$(echo '{"session_id":"00000000-smoke","prompt":"/handoff","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
   PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")")"
 check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$hook"
+check 'compaction hook' jq -e '[.hooks.SessionStart[].hooks[].command | select(contains("claudecode/best/handoff/compaction.mjs"))] | length == 1' "$profile/settings.json"
+"$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi
 check 'sign-in required' grep -q 'sign-in required' <<<"$out"
 "$launcher" best desktop enable && "$launcher" best desktop enable
@@ -69,5 +77,7 @@ check 'sessions kept' test -f "$profile/projects/p/session.jsonl"
 check 'codex login kept' test -f "$profile/codex/auth.json"
 check 'skills removed' test ! -e "$profile/skills/impeccable"
 check 'status line removed' jq -e 'has("statusLine") | not' "$profile/settings.json"
+check 'product hooks removed' jq -e '[.. | strings | select(test("claudecode/best/handoff/"))] | length == 0' "$profile/settings.json"
+check 'user hooks kept on uninstall' jq -e "$mine" "$profile/settings.json"
 check 'desktop block removed' test "$(grep -c claudecode "$HOME/.zprofile")" = 0
 echo 'CLAUDECODE BEST SMOKE: PASS'

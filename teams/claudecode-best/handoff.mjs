@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const installed = new URL('./report.mjs', import.meta.url);
 const { buildHandoff, handoffCommands, redactConclusion, reportText } = await import(
@@ -233,6 +234,28 @@ function codexJobs(sessionID, since) {
   return { jobs, quota };
 }
 
+// Identical completed reads of a project file by one agent, with no edit of its
+// own in between. Successful edits reach this point as "patch" parts.
+export function rereads(data, since) {
+  const counts = new Map();
+  for (const session of data.sessions.values()) {
+    const seen = new Map();
+    for (const part of session.messages.filter(m => m.type === 'assistant' && m.time.created >= since).flatMap(m => m.content)) {
+      if (part.type !== 'tool' || part.state.status !== 'completed') continue;
+      if (part.name === 'patch') for (const { file } of part.state.metadata.files) seen.delete(file);
+      const path = part.name === 'Read' && part.state.input.file_path;
+      const file = path && relative(data.cwd, path);
+      if (!file || file.startsWith('..')) continue;
+      const { offset = '', limit = '', pages = '' } = part.state.input;
+      const range = `${offset}:${limit}:${pages}`;
+      const ranges = seen.get(file) ?? seen.set(file, new Set()).get(file);
+      if (ranges.has(range)) counts.set(file, (counts.get(file) ?? 0) + 1);
+      ranges.add(range);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([file, count]) => ({ file: safe(file), count }));
+}
+
 function extras(data, sessionID, since) {
   const root = data.sessions.get(sessionID);
   const constraints = [...new Set(root.messages.filter(m => m.type === 'user' && m.time.created >= since)
@@ -263,7 +286,7 @@ function extras(data, sessionID, since) {
     durationMs: times.length ? Math.max(...times) - Math.min(...times) : null,
     permissionModes: [...data.modes], constraints, commits,
     filesOutsideProject: [...data.sessions.values()].reduce((sum, s) => sum + s.outside, 0),
-    subagents, codex: codex.jobs, usage: Object.fromEntries(usage),
+    subagents, codex: codex.jobs, usage: Object.fromEntries(usage), rereads: rereads(data, since),
     quota: { claude: snapshot ?? null, codex: codex.quota ?? null },
   };
 }
@@ -294,6 +317,8 @@ function appendix(more) {
       row('REPORTED', `incarico: ${job.assignment}`),
       ...(job.result ? [row('REPORTED', 'esito dichiarato da Codex:'), '', ...job.result.split('\n').map(line => `    ${line}`), ''] : []),
     ]), 'nessun job Codex registrato dal plugin per questa sessione'),
+    ...section('Riletture candidate', more.rereads.map(r => row('OBSERVED', `${r.file}: ${r.count} riletture identiche`)),
+      'nessuna rilettura identica osservata'),
     ...section('Modelli, richieste, token e cache', [
       ...Object.entries(more.usage).map(([key, value]) => row('OBSERVED', `${key}: ${compact(value)}`)),
       row(more.durationMs === null ? 'UNKNOWN' : 'OBSERVED', `intervallo tra primo e ultimo evento: ${more.durationMs ?? '—'} ms`),
@@ -363,7 +388,9 @@ generare un resoconto: rispondi soltanto "AI Handoff non disponibile".
   }
 }
 
-if (process.argv[2] === '--install-commands') installCommands();
+// Imported by tests: only run as the hook itself.
+if (process.argv[1] !== fileURLToPath(import.meta.url)) { /* library use */ }
+else if (process.argv[2] === '--install-commands') installCommands();
 else {
   const input = JSON.parse(readFileSync(0, 'utf8'));
   const [, typed, args = ''] = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(String(input.prompt ?? '').trim()) ?? [];

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- ClaudeCode BEST loads a repository's instructions, commands and agents as
+  filtered plain text, still without project settings, hooks or permissions.
+- After compaction the user's own messages are restored from the transcript.
+- The profile instructions cover adaptive method, regression analysis,
+  documentation bootstrap and knowledge consolidation.
+- Handoff lists identical file re-reads.
+
 ## 0.3.17
 
 - BEST balances subscription routing against each renewal budget.

@@ -184,15 +184,40 @@ impeccable plugin or hook is installed. `design-taste-frontend` needs Chrome or
 Chromium for its inspector and can download public-domain images. These skills
 may write `.impeccable/` or `.taste-skill/` in a project; keep them out of Git.
 
-## Project documentation
+## Project knowledge and local commands
 
-The profile keeps each repository's `AGENTS.md` and `docs/` current during
-normal work, **written in Italian**, without `/init`. Read-only requests write
-nothing. It is an instruction, not a hook, so it can be missed.
+The CLI keeps `--setting-sources user`, so a repository's `.claude/settings.json`,
+hooks, MCP servers, environment and permissions are never loaded. In a Git
+repository the launcher adds, as plain text:
 
-The CLI starts with `--setting-sources user`: a project's `CLAUDE.md`,
-`AGENTS.md` and `.claude/` are not loaded automatically (Claude is told to read
-the first two). Desktop loads them natively.
+- `AGENTS.md`, `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/` (path-scoped
+  rules are only named), appended to the system prompt;
+- `.claude/commands/` and `.claude/agents/` as `/progetto:<name>` and
+  `progetto:<name>`, through a session-only plugin. Only descriptive frontmatter
+  is kept (`tools` and `model` included); `allowed-tools`, hooks, MCP servers and
+  permission modes are dropped. A file with `!` shell lines or `@` references to
+  files outside the repository is skipped, as are symlinks leaving it.
+
+The snapshot is taken at startup: restart to pick up changes. Nested `AGENTS.md`,
+project skills and other `@` imports are not loaded, and subagents do not receive
+the appended instructions (the profile tells them to read the files). `--safe-mode`
+and `--bare` load nothing; your own `--append-system-prompt` replaces the
+instructions. Treat these files like any repository text: they can mislead the
+model, but cannot change settings or grant permissions. Desktop does not use the
+launcher: it loads project files natively, settings included.
+
+The profile creates the missing documentation structure (`AGENTS.md`, `docs/dev`,
+`docs/processes`, `docs/brain`, local agents and commands), **in Italian**, at the
+first task that changes a repository, and consolidates verified knowledge there.
+Typos and read-only requests write nothing. Writing `.claude/` asks for your
+approval. The launcher detects what is missing; writing it is still an
+instruction, not a guarantee.
+
+## Compaction
+
+After a compaction, a local hook gives the model back your own messages, verbatim
+and bounded to about 9,000 characters (the first one and the most recent). It
+makes no model request and writes nothing. Longer messages are cut in the middle.
 
 ## AI Handoff
 
@@ -207,7 +232,14 @@ current session and blocks the command, so no model request is made. The report
 goes to the clipboard and to `~/.config/claudecode/best/handoff/reports/`; add
 `mostra` to also print it. Pending permission prompts are not recorded, Claude
 quota is the last status line reading, and Codex entries cover only jobs the
-plugin recorded for that session.
+plugin recorded for that session. Identical file reads with no edit in between
+are listed as candidates for redundant work.
+
+## Rollback
+
+Run `claudecode best uninstall` with the version you are leaving, then install the
+previous formula version and run `claudecode best setup`. Without `uninstall`, an
+older setup keeps hooks added by the newer one. Logins and sessions stay.
 
 ## Language, view and status line
 

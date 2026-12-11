@@ -89,4 +89,29 @@ for arg in "$@"; do
       echo "Unsupported BEST override: $arg" >&2; exit 2 ;;
   esac
 done
-exec "$claude" --setting-sources user --settings "$CLAUDE_CONFIG_DIR/settings.json" "$@"
+# Repository instructions, commands and agents, filtered to plain text. Project
+# settings, hooks and permissions stay excluded by --setting-sources user.
+project=()
+# Whole arguments only, up to "--": a prompt that mentions an option is not one.
+load=1 instruct=1
+for arg in "$@"; do
+  case "$arg" in
+    --) break ;;
+    --safe-mode|--bare) load=0 ;;
+    --append-system-prompt|--append-system-prompt=*|--append-system-prompt-file|--append-system-prompt-file=*) instruct=0 ;;
+  esac
+done
+case "${1:-}" in
+  agents|attach|logs|stop|update|install|setup-token|project|ultrareview|auto-mode|gateway) ;;
+  *)
+    if [[ $load == 1 ]]; then
+      if context=$("$CLAUDE_CONFIG_DIR/fallback/node" "$root/teams/claudecode-best/project.mjs" "$CLAUDE_CONFIG_DIR/state/project"); then
+        { read -r plugin_dir || true; read -r instructions || true; } <<<"$context"
+        [[ -z ${plugin_dir:-} ]] || project+=(--plugin-dir "$plugin_dir")
+        [[ -z ${instructions:-} || $instruct == 0 ]] || project+=(--append-system-prompt-file "$instructions")
+      else
+        echo 'BEST: project files could not be prepared; starting without them.' >&2
+      fi
+    fi ;;
+esac
+exec "$claude" --setting-sources user --settings "$CLAUDE_CONFIG_DIR/settings.json" ${project[@]+"${project[@]}"} "$@"

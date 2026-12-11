@@ -96,9 +96,14 @@ const result = merge(product, user);
 for (const key of ['forceLoginMethod', 'availableModels', 'fastMode', 'statusLine']) result[key] = product[key];
 Object.assign(result.env, product.env, { CODEX_HOME: codexHome });
 result.permissions.disableBypassPermissionsMode = product.permissions.disableBypassPermissionsMode;
-const others = (user.hooks?.UserPromptExpansion ?? [])
-  .filter(entry => !JSON.stringify(entry).includes('handoff/handoff.mjs'));
-result.hooks.UserPromptExpansion = [...others, ...product.hooks.UserPromptExpansion];
+// Product hooks are replaced; the user's own hooks on the same events are kept.
+for (const [event, entries] of Object.entries(product.hooks)) {
+  const others = (user.hooks?.[event] ?? []).flatMap(group => {
+    const own = (group.hooks ?? []).filter(hook => !/claudecode\/best\/handoff\/(handoff|compaction)\.mjs/.test(hook.command ?? ''));
+    return own.length ? [{ ...group, hooks: own }] : [];
+  });
+  result.hooks[event] = [...others, ...entries];
+}
 fs.writeFileSync(`${target}.new`, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
 fs.renameSync(`${target}.new`, target);
 JS
@@ -176,7 +181,7 @@ setup() {
   cp "$src/CLAUDE.md" "$profile/.installed-CLAUDE.md"
   cp "$src/agents/scout.md" "$profile/agents/scout.md"
   cp "$src/statusline.sh" "$profile/statusline.sh"
-  cp "$src/handoff.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
+  cp "$src/handoff.mjs" "$src/compaction.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
   CLAUDE_CONFIG_DIR="$profile" node "$profile/handoff/handoff.mjs" --install-commands
   merge_codex
   merge_settings
@@ -264,8 +269,10 @@ uninstall() {
     native plugin uninstall --scope user codex@openai-codex >/dev/null 2>&1 || true
   fi
   if [[ -f $profile/settings.json ]]; then
-    jq 'del(.statusLine) | if .hooks.UserPromptExpansion then
-          .hooks.UserPromptExpansion |= map(select(tostring | contains("handoff/handoff.mjs") | not))
+    jq 'del(.statusLine) | if .hooks then
+          .hooks |= with_entries(.value |= map(
+            .hooks |= map(select((.command // "") | test("claudecode/best/handoff/(handoff|compaction)\\.mjs") | not))
+            | select(.hooks | length > 0)))
         else . end' "$profile/settings.json" >"$profile/settings.json.new"
     mv "$profile/settings.json.new" "$profile/settings.json"
   fi
@@ -278,8 +285,8 @@ uninstall() {
   done
   rm -f "$profile/CLAUDE.md" "$profile/.installed-CLAUDE.md" "$profile/.installed-mcp" \
     "$profile/agents/scout.md" "$profile/statusline.sh" "$profile/.installed-version" \
-    "$profile/handoff/handoff.mjs" "$profile/handoff/report.mjs"
-  rm -rf "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime"
+    "$profile/handoff/handoff.mjs" "$profile/handoff/compaction.mjs" "$profile/handoff/report.mjs"
+  rm -rf "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
   desktop disable
   echo "Removed ClaudeCode BEST components. Your logins and sessions remain in $profile."
 }

@@ -1,0 +1,21 @@
+# brew-opencode-team
+
+Formula Homebrew con due prodotti separati: OpenCode Team (`bin/opencode-team`,
+`shared/`) e ClaudeCode BEST (`bin/claudecode`, `teams/claudecode-best/`).
+Indice della documentazione: [docs/README.md](docs/README.md).
+
+## Test
+
+- `bash tests/guardrail/runner.sh`: suite locale isolata (macOS). I test non si
+  eseguono direttamente: vedi [tests/README.md](tests/README.md).
+- `bash tests/guardrail/runner.sh claudecode`: solo ClaudeCode BEST.
+- `node tests/claudecode-native.mjs`: binario Claude Code reale con API simulata.
+- `bash tests/claudecode-smoke.sh`: installazione in una HOME temporanea (rete).
+- `node tests/claudecode-trials.mjs`: prove con modello reale, **consumano quota**.
+
+## Vincoli
+
+- Nessuna pubblicazione, tag, rilascio o `claudecode best setup` sul profilo
+  reale senza approvazione.
+- Non indebolire le protezioni su autenticazione, spesa e permessi del launcher.
+- ClaudeCode BEST e OpenCode non condividono configurazione né credenziali.

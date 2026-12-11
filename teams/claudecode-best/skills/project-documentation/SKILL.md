@@ -1,6 +1,6 @@
 ---
 name: project-documentation
-description: Create or update a repository's shared technical documentation (AGENTS.md, docs/) in Italian from the real code. Use before delivering a change to a Git repository when AGENTS.md or docs/README.md is missing, or when the change makes existing documentation wrong or incomplete (behaviour, setup, configuration, contracts, procedures, decisions).
+description: Create or update a repository's shared technical documentation (AGENTS.md, docs/) in Italian from the real code. Use before delivering a change to a Git repository when AGENTS.md or the docs/ foundation is missing or incomplete, or when the change makes existing documentation wrong or incomplete (behaviour, setup, configuration, contracts, procedures, decisions).
 ---
 
 # Project documentation
@@ -21,9 +21,11 @@ change.
 
 ## Pick one case
 
-1. **Initialize**: `AGENTS.md` or `docs/README.md` is missing. If the project
-   already documents itself under other names, link and index what exists
-   instead of rewriting it.
+1. **Initialize**: `AGENTS.md`, `docs/README.md` or one of `docs/dev/`,
+   `docs/processes/`, `docs/brain/` is missing, at the first mandate that
+   changes the project. If the project already documents itself
+   under other names, link and index what exists instead of rewriting it, and
+   add only what is missing from the structure below.
 2. **Update**: the change you just made alters something documented, or that
    should be. Edit only the affected sections. Fix stale text you meet that
    concerns this work; do not audit the rest.
@@ -33,35 +35,42 @@ change.
 ## Initialize
 
 Read just enough to state facts: README and existing docs, `AGENTS.md`,
-`CLAUDE.md`, manifests and lockfiles, entry points, top-level layout, test and CI
-configuration, `git remote -v`, current branch and recent log. Use Serena only
-when semantic navigation is cheaper than reading. Do not read the whole codebase.
+`CLAUDE.md`, `.claude/`, manifests and lockfiles, entry points, top-level layout,
+test and CI configuration, `git remote -v`, current branch and recent log. Use
+Serena only when semantic navigation is cheaper than reading. Do not read the
+whole codebase.
 
-Create a file only when you have verified content for it. No empty files, stubs
-or "TBD" sections.
+Create the whole foundation, filled from the real code:
 
-| File | Create when |
-| --- | --- |
-| `AGENTS.md` | always |
-| `docs/README.md` | always: one line per document |
-| `docs/dev/architecture.md`, `setup.md`, `conventions.md`, `testing.md`, `git-workflow.md` | the repository shows that topic |
-| `docs/dev/contratti/` | there are real contracts (API, schema, formats); link authoritative specs, never paraphrase them |
-| `docs/processes/ticket-lifecycle.md`, `code-review.md`, `release.md`, `operazioni/` | the procedure actually exists (CI, scripts, documented practice, user statement) |
-| `docs/brain/glossary.md`, `domain/` | there are domain terms or business rules |
-| `docs/brain/decisions/` | a decision is actually recorded or the user takes one |
+    AGENTS.md
+    CLAUDE.md                      first line `@AGENTS.md`
+    docs/README.md                 one line per document
+    docs/dev/                      architecture.md setup.md conventions.md
+                                   testing.md git-workflow.md
+    docs/processes/                ticket-lifecycle.md code-review.md release.md
+    docs/brain/glossary.md
+    docs/brain/decisions/          README.md _modello.md
+    .claude/agents/                code-reviewer.md docs-writer.md test-writer.md
+    .claude/commands/              start-ticket.md open-pr.md
 
-Use fewer files for a small project: a short section in `architecture.md` or
-`setup.md` beats a page of three lines.
+- State what the repository shows. For what it does not, write one line "Da
+  definire: …" saying what is missing. Never invent a procedure, a branch model,
+  a command or a tool: if there is no release process, `release.md` says so in
+  one line.
+- Add when the repository has the subject: `docs/dev/contratti/` (real API,
+  schema or format contracts; link the specs, never paraphrase them),
+  `docs/processes/operazioni/` (real operations), `docs/brain/domain/` (business
+  rules), `.claude/rules/` (rules limited to some paths), and other specialist
+  pages the code justifies. `docs/docs-audit/` only when an audit is requested.
+- Keep every existing document, agent, command, convention and decision.
 
 ## AGENTS.md and CLAUDE.md
 
 - `AGENTS.md` is the single source of shared agent instructions: short, with
   essential commands, conventions, constraints and links into `docs/`.
-- Do not create `CLAUDE.md` unless there are Claude-only directives; Claude Code
-  reads `AGENTS.md` when no `CLAUDE.md` exists.
-- If a `CLAUDE.md` exists or is needed, make its first line `@AGENTS.md` and keep
-  only Claude-specific content. Move shared rules to `AGENTS.md` without losing
-  any.
+- `CLAUDE.md` starts with the line `@AGENTS.md` and holds only Claude-specific
+  content, even if that is nothing. In an existing one, move shared rules to
+  `AGENTS.md` without losing any.
 
 ## Decisions
 
@@ -97,16 +106,28 @@ alternatives that are not evidenced: write "non documentate".
 
 ## Agents and commands
 
-Reuse global roles: independent review of significant or risky changes through
-`codex:codex-rescue` read-only (default Sol model); documentation by yourself;
-tests by yourself, extending the existing ones (`tdd-workflow` when useful). No
-full suites or reviews for trivial changes.
+Write them for this project, short, with its real commands and branch names:
 
-The BEST CLI does not load project `.claude/` files; Desktop does. So put
-procedures in `docs/processes/`, and create `.claude/agents/` or
-`.claude/commands/` only if the user asks or the project already uses them. Never
-create or change `.claude/settings.json` on your own: it grants behaviour and
-permissions.
+- `code-reviewer` (tools `Read, Grep, Glob, Bash`): review the current change
+  against `docs/dev/conventions.md`, tests, contracts and security; report only
+  problems with `file:line`.
+- `docs-writer` (adds `Edit, Write`): update the affected documents; no code.
+- `test-writer` (adds `Edit, Write`): extend existing tests for the changed
+  behaviour; run only those; report defects instead of changing the code.
+- `start-ticket`, `open-pr`: the project's own steps. If it has no tickets or
+  pull requests, say what it does instead. Neither may push, merge or publish
+  without the user's approval.
+
+The BEST CLI loads them as `/progetto:<name>` and `progetto:<name>` agents from
+the next session, as plain prompts: `allowed-tools`, hooks, `!` shell lines and
+references to files outside the repository are ignored or refused. Use them when
+they save work; for trivial changes do it yourself. Never create or change
+`.claude/settings.json` on your own: it grants behaviour and permissions. Propose
+it to the user if the project needs it.
+
+`.claude/` is a protected path: write it only with the file tools, so that the
+user is asked. If that is refused, report which files are missing. Never write
+it through the shell or any other way around the prompt.
 
 ## Before delivering
 
