@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { homedir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VERIFY } from './consolidate.mjs';
 
 const installed = new URL('./report.mjs', import.meta.url);
 const { buildHandoff, handoffCommands, redactConclusion, reportText } = await import(
@@ -256,6 +257,29 @@ export function rereads(data, since) {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([file, count]) => ({ file: safe(file), count }));
 }
 
+// Facts about how a session closed, never a judgment of it: edits with no
+// successful verification command after them, and a verification command repeated
+// with no edit in between.
+export function closure(data, since) {
+  const verify = new RegExp(VERIFY.source);
+  const out = { unverified: 0, repeated: [] };
+  for (const session of data.sessions.values()) {
+    const ran = new Set();
+    let pending = 0;
+    for (const part of session.messages.filter(m => m.type === 'assistant' && m.time.created >= since).flatMap(m => m.content)) {
+      if (part.type !== 'tool' || part.state.status !== 'completed') continue;
+      if (part.name === 'patch') { pending += part.state.metadata.files.length; ran.clear(); }
+      const command = part.name === 'Bash' && part.state.input.command;
+      if (!command || part.state.metadata?.exit !== 0 || !verify.test(command)) continue;
+      if (ran.has(command)) out.repeated.push(safe(command, 100));
+      ran.add(command);
+      pending = 0;
+    }
+    out.unverified += pending;
+  }
+  return out;
+}
+
 function extras(data, sessionID, since) {
   const root = data.sessions.get(sessionID);
   const constraints = [...new Set(root.messages.filter(m => m.type === 'user' && m.time.created >= since)
@@ -286,7 +310,7 @@ function extras(data, sessionID, since) {
     durationMs: times.length ? Math.max(...times) - Math.min(...times) : null,
     permissionModes: [...data.modes], constraints, commits,
     filesOutsideProject: [...data.sessions.values()].reduce((sum, s) => sum + s.outside, 0),
-    subagents, codex: codex.jobs, usage: Object.fromEntries(usage), rereads: rereads(data, since),
+    subagents, codex: codex.jobs, usage: Object.fromEntries(usage), rereads: rereads(data, since), closure: closure(data, since),
     quota: { claude: snapshot ?? null, codex: codex.quota ?? null },
   };
 }
@@ -319,6 +343,10 @@ function appendix(more) {
     ]), 'nessun job Codex registrato dal plugin per questa sessione'),
     ...section('Riletture candidate', more.rereads.map(r => row('OBSERVED', `${r.file}: ${r.count} riletture identiche`)),
       'nessuna rilettura identica osservata'),
+    ...section('Chiusura e verifiche', [
+      ...(more.closure.unverified ? [row('OBSERVED', `${more.closure.unverified} modifiche senza un comando di verifica riuscito dopo di esse`)] : []),
+      ...more.closure.repeated.map(command => row('OBSERVED', `verifica ripetuta senza modifiche in mezzo: ${command}`)),
+    ], 'nessuna modifica priva di verifica, nessuna verifica ripetuta'),
     ...section('Modelli, richieste, token e cache', [
       ...Object.entries(more.usage).map(([key, value]) => row('OBSERVED', `${key}: ${compact(value)}`)),
       row(more.durationMs === null ? 'UNKNOWN' : 'OBSERVED', `intervallo tra primo e ultimo evento: ${more.durationMs ?? '—'} ms`),

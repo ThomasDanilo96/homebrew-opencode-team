@@ -19,8 +19,8 @@ echo keep >"$profile/codex/auth.json"
 jq '.tui = "default" | .fastMode = true' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 echo '[projects."/x"]' >>"$profile/codex/config.toml"
 # The user's own hooks, one sharing a group with a product hook.
-jq '.hooks.SessionStart[0].hooks += [{type:"command",command:"echo mio-accanto"}]
-  | .hooks.SessionStart += [{matcher:"startup",hooks:[{type:"command",command:"./handoff/compaction.mjs"}]}]' \
+jq '.hooks.Stop[0].hooks += [{type:"command",command:"echo mio-accanto"}]
+  | .hooks.Stop += [{hooks:[{type:"command",command:"./mio-hook.sh"}]}]' \
   "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 echo custom >>"$profile/CLAUDE.md"
 echo mine >"$profile/commands/handoff-notes.md"
@@ -28,7 +28,7 @@ echo mine >"$profile/commands/handoff-notes.md"
 
 check 'edited instructions saved' grep -qx custom "$profile"/CLAUDE.md.backup-*
 check 'user preference kept' jq -e '.tui == "default"' "$profile/settings.json"
-mine='[.hooks.SessionStart[].hooks[].command | select(. == "echo mio-accanto" or . == "./handoff/compaction.mjs")] | length == 2'
+mine='[.hooks.Stop[].hooks[].command | select(. == "echo mio-accanto" or . == "./mio-hook.sh")] | length == 2'
 check 'user hooks kept on update' jq -e "$mine" "$profile/settings.json"
 check 'billing guard restored' jq -e '.fastMode == false' "$profile/settings.json"
 check 'codex state kept' grep -q '^\[projects' "$profile/codex/config.toml"
@@ -65,7 +65,6 @@ hook="$(echo '{"session_id":"00000000-smoke","prompt":"/handoff","transcript_pat
   PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")")"
 check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$hook"
 check 'consolidation hook' jq -e '[.hooks.Stop[].hooks[].command | select(contains("claudecode/best/handoff/consolidate.mjs"))] | length == 1' "$profile/settings.json"
-check 'compaction hook' jq -e '[.hooks.SessionStart[].hooks[].command | select(contains("claudecode/best/handoff/compaction.mjs"))] | length == 1' "$profile/settings.json"
 "$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi
 check 'sign-in required' grep -q 'sign-in required' <<<"$out"

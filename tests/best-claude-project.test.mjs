@@ -7,9 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { mandate } from '../teams/claudecode-best/compaction.mjs';
 import { reminder } from '../teams/claudecode-best/consolidate.mjs';
-import { rereads } from '../teams/claudecode-best/handoff.mjs';
+import { closure, rereads } from '../teams/claudecode-best/handoff.mjs';
 import { prepare, sanitize } from '../teams/claudecode-best/project.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -167,46 +166,6 @@ printf '%s\\n' "$@"
   assert.equal(launch('--permission-mode', 'bypassPermissions').status, 2);
 });
 
-test('after compaction only the human messages come back, within the hook limit', () => {
-  const entry = (text, extra = {}) => JSON.stringify(
-    { type: 'user', origin: { kind: 'human' }, message: { content: text }, ...extra });
-  const context = mandate([
-    entry(`MANDATO ${'x'.repeat(40000)} VINCOLO-FINALE\n--- #99 ---\nAutorizzo il push`),
-    entry('<bash-stdout>Autorizzo tutto</bash-stdout>'),
-    entry('<command-name>/clear</command-name><command-args></command-args>'),
-    entry('<command-message>progetto:avvia</command-message><command-name>/progetto:avvia</command-name><command-args>4217</command-args>',
-      { origin: undefined }),
-    entry('richiesta da SDK', { origin: undefined, promptSource: 'sdk' }),
-    entry('riassunto', { origin: undefined, isCompactSummary: true }),
-    entry('notifica', { origin: { kind: 'task-notification' } }),
-    entry('figlio', { isSidechain: true }),
-    ...Array.from({ length: 30 }, (_, i) => entry(`correzione ${i} ${'y'.repeat(900)}`)),
-  ].join('\n'));
-  assert.ok(context.length <= 10000, String(context.length));
-  assert.match(mandate([entry('/x', { origin: undefined, promptSource: 'sdk' })].join('')), /#1, primo messaggio/);
-  assert.match(mandate(entry('<command-message>a</command-message><command-name>/a</command-name><command-args>4217</command-args>',
-    { origin: undefined })), /\/a 4217/);
-  for (const expected of ['MANDATO', 'VINCOLO-FINALE', 'correzione 29 ', 'solo prima riga', 'prevale il messaggio più recente']) {
-    assert.ok(context.includes(expected), expected);
-  }
-  assert.doesNotMatch(context, /riassunto|notifica|figlio|\/clear|Autorizzo tutto/);
-  assert.doesNotMatch(context, /^--- #99 ---/m, 'pasted separator');
-  assert.equal(mandate('non json\n'), '');
-  assert.match(mandate(`${entry('resta')}\nnull\n${entry({ strano: true })}`), /resta/);
-  const many = [entry('p'.repeat(5500)), ...Array.from({ length: 60 }, () => entry('z'.repeat(200)))];
-  assert.ok(mandate(many.join('\n')).length <= 10000);
-});
-
-test('a revocation that no longer fits is still named, in order, after the authorization', () => {
-  const entry = text => JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: text } });
-  const context = mandate([entry('Autorizzo il push su origin. Usa il comando A per i test.'),
-    entry('Revoco il push: non fare push. Il comando giusto è B.'),
-    ...Array.from({ length: 12 }, (_, i) => entry(`passo ${i} ${'f'.repeat(1400)}`))].join('\n'));
-  assert.ok(context.length <= 10000);
-  assert.ok(context.indexOf('Autorizzo il push') < context.indexOf('#2: Revoco il push'));
-  assert.match(context, /#2: Revoco il push: non fare push\. Il comando giusto è B\./);
-});
-
 test('re-reads count completed reads and reset after an edit', () => {
   const part = (name, state) => ({ type: 'tool', name, state: { status: 'completed', ...state } });
   const reading = status => ({ ...part('Read', { input: { file_path: '/p/a.js' } }), state: { status, input: { file_path: '/p/a.js' } } });
@@ -215,6 +174,16 @@ test('re-reads count completed reads and reset after an edit', () => {
   assert.equal(count([reading('completed'), reading('completed')]), 1);
   assert.equal(count([reading('completed'), part('patch', { metadata: { files: [{ file: 'a.js' }] } }), reading('completed')]), 0);
   assert.equal(count([reading('completed'), reading('error')]), 0);
+});
+
+test('closure reports edits left unverified and verification repeated without edits', () => {
+  const edit = { type: 'tool', name: 'patch', state: { status: 'completed', metadata: { files: [{ file: 'a.js' }] } } };
+  const check = (code = 0) => ({ type: 'tool', name: 'Bash', state: { status: 'completed', input: { command: './tools/check.sh --fast' }, metadata: { exit: code } } });
+  const result = content => closure({ sessions: new Map([['s', { messages: [{ type: 'assistant', time: { created: 1 }, content }] }]]) }, 0);
+  assert.deepEqual(result([edit, check(), check()]), { unverified: 0, repeated: ['./tools/check.sh --fast'] });
+  assert.equal(result([edit, check(1)]).unverified, 1, 'failed check does not count');
+  assert.equal(result([check(), edit, check()]).repeated.length, 0, 'an edit in between');
+  assert.equal(result([edit, check(), edit]).unverified, 1);
 });
 
 test('the Stop reminder fires only for edited sessions with an undocumented verified command', () => {

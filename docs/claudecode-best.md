@@ -227,13 +227,9 @@ procedure in the documents and is told to run it as written.
 
 ## Compaction
 
-After a compaction, a local hook gives the model back your own messages in
-order, bounded to about 9,800 characters: the first and the most recent ones
-verbatim, and the opening line of the ones in between, authorizations, bans and
-corrections first. It says that the latest message prevails, so a revoked
-authorization or a replaced instruction does not come back. Pasted text cannot
-imitate its separators, and shell-mode output is excluded. It makes no model
-request and writes nothing. Longer messages are cut in the middle.
+Claude Code's own compaction keeps the current mandate: in real-model trials with
+a revoked authorization, a replaced command and a file-naming rule, sessions with
+and without an extra restoring hook behaved the same, so the product adds none.
 
 ## AI Handoff
 

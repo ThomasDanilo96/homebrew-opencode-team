@@ -21,13 +21,12 @@ check() { echo "check: $1"; shift; "$@" >/dev/null || { echo "FAILED"; exit 1; }
 hooks() { jq -r '[.. | objects | select(has("command")) | .command] | join("\n")' "$profile/settings.json"; }
 
 "$old" best setup >/dev/null
-check 'previous release has no consolidation hook' test "$(hooks | grep -c 'consolidate\|compaction')" = 0
+check 'previous release has no consolidation hook' test "$(hooks | grep -c 'consolidate')" = 0
 echo 'custom' >"$profile/memory-note"
 jq '.tui = "default" | .hooks.UserPromptExpansion[0].hooks += [{type:"command",command:"echo mio-hook"}]' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 mkdir -p "$profile/projects/p" "$profile/codex" && echo keep >"$profile/projects/p/s.jsonl" && echo keep >"$profile/codex/auth.json"
 
 "$new" best setup >/dev/null
-check 'upgrade adds compaction hook' test "$(hooks | grep -c 'compaction.mjs')" = 1
 check 'upgrade adds consolidation hook' test "$(hooks | grep -c 'consolidate.mjs')" = 1
 check 'upgrade keeps the user hook' test "$(hooks | grep -c 'mio-hook')" = 1
 check 'upgrade keeps the preference' jq -e '.tui == "default"' "$profile/settings.json"
@@ -35,15 +34,15 @@ check 'upgrade keeps the preference' jq -e '.tui == "default"' "$profile/setting
 "$new" best uninstall >/dev/null
 check 'uninstall removes product hooks' test "$(hooks | grep -c 'claudecode/best/handoff/')" = 0
 check 'uninstall keeps the user hook' test "$(hooks | grep -c 'mio-hook')" = 1
-check 'uninstall removes the new hook files' test ! -e "$profile/handoff/compaction.mjs" -a ! -e "$profile/handoff/consolidate.mjs"
+check 'uninstall removes the new hook files' test ! -e "$profile/handoff/consolidate.mjs"
 check 'logins and sessions stay' test -f "$profile/codex/auth.json" -a -f "$profile/projects/p/s.jsonl"
 
 "$old" best setup >/dev/null
-check 'rollback leaves no hook of the new version' test "$(hooks | grep -c 'consolidate\|compaction')" = 0
+check 'rollback leaves no hook of the new version' test "$(hooks | grep -c 'consolidate')" = 0
 check 'rollback keeps the user hook' test "$(hooks | grep -c 'mio-hook')" = 1
 check 'rollback keeps the preference' jq -e '.tui == "default"' "$profile/settings.json"
 check 'previous launcher refuses nothing it did before' test -f "$profile/handoff/handoff.mjs"
 
 "$new" best setup >/dev/null
-check 'second upgrade is clean' test "$(hooks | grep -c 'compaction.mjs')" = 1
+check 'second upgrade is clean' test "$(hooks | grep -c 'consolidate.mjs')" = 1
 echo 'CLAUDECODE ROLLBACK: PASS'

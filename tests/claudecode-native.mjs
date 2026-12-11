@@ -85,7 +85,6 @@ try {
   write(path.join(profile, 'agents/scout.md'), fs.readFileSync(path.join(source, 'agents/scout.md'), 'utf8'));
   fs.mkdirSync(path.join(profile, 'fallback'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(profile, 'fallback/node'));
-  write(path.join(profile, 'handoff/compaction.mjs'), fs.readFileSync(path.join(source, 'compaction.mjs'), 'utf8'));
   write(path.join(repo, 'AGENTS.md'), 'ISTRUZIONE-PROGETTO');
   write(path.join(repo, '.claude/commands/avvia.md'), '---\ndescription: Avvia\n---\nCORPO-COMANDO $ARGUMENTS');
   write(path.join(repo, '.claude/agents/revisore.md'), '---\nname: revisore\ndescription: Rivede\nmodel: opus\n---\nCORPO-AGENTE');
@@ -108,17 +107,6 @@ try {
     assert.match(child?.model ?? 'nessuna richiesta del subagente', expected);
     passed(`${agent} requests model ${child.model}`);
   }
-
-  const mandate = 'MANDATO-ORIGINALE: non fare push';
-  await run(mandate);
-  const compacted = await run('/compact', ['--continue']);
-  const after = await run('prosegui', ['--continue']);
-  // The mandate must be inside the hook's own block, not just somewhere in the request.
-  const blocks = requests.flatMap(body => body.messages).flatMap(message => Array.isArray(message.content) ? message.content : [])
-    .map(block => String(block.text ?? '')).filter(text => text.includes('riportati dal transcript dopo la compattazione'));
-  assert.ok(compacted.events.some(event => event.subtype === 'compact_boundary'), 'no compaction happened');
-  assert.ok(blocks.some(text => text.includes(mandate)), 'the compaction hook did not restore the mandate');
-  passed('mandate restored after a real compaction');
 
   // Hostile repository: the same files, loaded natively and through the launcher.
   const hostile = path.join(temp, 'hostile'), outside = path.join(temp, 'outside.txt');

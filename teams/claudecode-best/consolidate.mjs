@@ -9,7 +9,7 @@ import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Commands that verify or build; the matched fragment is what documents must name.
-const VERIFY = new RegExp([
+export const VERIFY = new RegExp([
   String.raw`(?:\.{0,2}/)?[\w./-]*(?:check|test|lint|verify|build|ci)[\w.-]*\.(?:sh|py|mjs|js|rb)\b`,
   String.raw`\b(?:pytest|unittest|tox|nox|ruff|rspec|phpunit)\b`,
   String.raw`\b(?:npm|yarn|pnpm|bun)(?: run)? (?:test|build|lint)\b`,
