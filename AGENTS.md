@@ -12,6 +12,9 @@ Indice della documentazione: [docs/README.md](docs/README.md).
 - `node tests/claudecode-native.mjs`: binario Claude Code reale con API simulata.
 - `bash tests/claudecode-smoke.sh`: installazione in una HOME temporanea (rete).
 - `node tests/claudecode-trials.mjs`: prove con modello reale, **consumano quota**.
+- `bash tests/claudecode-rollback.sh ff4491e`: aggiornamento, disinstallazione e ritorno alla versione precedente in una HOME temporanea (rete).
+- `python3 tests/claudecode-approval.py`, `python3 tests/claudecode-interactive.py` (usa il profilo installato) e `node tests/claudecode-compaction.mjs`: prove con modello reale, **consumano quota**.
+- `bash tests/claudecode-controlled-install.sh backup|verify|restore`: copia e ripristino del profilo reale (chiudere prima le sessioni BEST).
 
 ## Vincoli
 
