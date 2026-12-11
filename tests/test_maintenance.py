@@ -1723,7 +1723,7 @@ except BlockingIOError:
         self.assertEqual(snapshot_report["reason"], "backup-deadline")
         db.close()
 
-    def test_main_timeout_default_240_when_not_specified(self):
+    def test_main_timeout_default_600_when_not_specified(self):
         captured = []
 
         def fail_snapshot(path, state, profile, budget=30, compress=False):
@@ -1736,10 +1736,10 @@ except BlockingIOError:
                 mock.patch.object(maintenance, "run_command", side_effect=run_command_json), \
                 contextlib.redirect_stdout(output):
             self.assertEqual(maintenance.main([]), 1)
-            self.assertEqual(captured, [240, 240])
+            self.assertEqual(captured, [600, 600])
         snapshot_report = json.loads(next(line for line in output.getvalue().splitlines()
                                           if "best.snapshot" in line))
-        self.assertEqual(snapshot_report["budget_ms"], 240000.0)
+        self.assertEqual(snapshot_report["budget_ms"], 600000.0)
 
     # --- timeout fixtures: checksum/integrity/retention ---
 

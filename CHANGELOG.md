@@ -6,6 +6,7 @@
 - BEST keeps the current mandate and checklist across verified compaction before declaring completion.
 - Updated BEST engineering, delegation and testing guidance.
 - Maintenance evidence follows the shared profile list and state location, and accepts the scheduled launch argument.
+- Daily backups get 600 seconds instead of 240, so a slow night on a large database can still finish; every integrity check is unchanged.
 
 ## 0.3.16
 

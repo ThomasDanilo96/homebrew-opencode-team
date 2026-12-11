@@ -33,7 +33,7 @@ PROFILES = ("best", "free")
 SNAPSHOTS = "snapshots-v1"
 SNAPSHOT_NAME = r"[0-9]{20}-[a-f0-9]{32}"
 AGE_MS = 90 * 86400 * 1000
-SNAPSHOT_BUDGET = 240
+SNAPSHOT_BUDGET = 600
 
 
 def reason_label(error):
