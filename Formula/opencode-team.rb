@@ -1,8 +1,8 @@
 class OpencodeTeam < Formula
-  desc "Isolated BEST and FREE profiles for native OpenCode V2"
+  desc "Isolated BEST and FREE profiles for OpenCode V2 and Claude Code"
   homepage "https://github.com/ThomasDanilo96/homebrew-opencode-team"
-  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.15.tar.gz"
-  sha256 "dbccd5cc17a55d351a27f7177e39f76fb62038ddcf62e3429c386fd0eb862151"
+  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.16.tar.gz"
+  sha256 "efdfaa0fafab6219c8617dbe0d76dc1e3f8dfe8f6f49fb2b62e46f4d4fd4e1e7"
   license "MIT"
 
   depends_on "git"
@@ -15,8 +15,8 @@ class OpencodeTeam < Formula
 
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-darwin-arm64.tar.gz"
-        sha256 "d8825563b1504216eb038cf758f5579295e0e7353d4ac137329676cb83e0c0ca"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.16/opencode-team-runtime-2.4.4-darwin-arm64.tar.gz"
+        sha256 "48a54a0bd439d511982974618945c411412bba0f412d4c50bf13c5fcb675fcc2"
       end
     end
   end
@@ -24,15 +24,15 @@ class OpencodeTeam < Formula
   on_linux do
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-linux-arm64.tar.gz"
-        sha256 "cd5ef8772e9ba19cb61a2a1b05395735a1fed2b3e5735c9caa8a1a03a9a9f38e"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.16/opencode-team-runtime-2.4.4-linux-arm64.tar.gz"
+        sha256 "3e6435d0907ebb9b37b05b9d30f7cf8d0579b456c7ddf6070f685e03315f11e8"
       end
     end
 
     on_intel do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.15/opencode-team-runtime-2.4.4-linux-x64-baseline.tar.gz"
-        sha256 "1316fc7d8a70ec841be8c11762014362aed96ac4ce03d1e4b9ef07d8aa4370a9"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.16/opencode-team-runtime-2.4.4-linux-x64-baseline.tar.gz"
+        sha256 "21581e9f84ce48862e455eefe93371507712634a2808b9743df1948e2cb087c0"
       end
     end
   end
@@ -50,6 +50,9 @@ class OpencodeTeam < Formula
     # END TEAM RUNTIME
     zsh_completion.install "completions/_opencode-team"
     libexec.install "bin", "completions", "shared", "VERSION", "Formula", ".github"
+    # The stable formula keeps installing the previous archive until promotion.
+    claudecode = File.directory?("teams/claudecode-best")
+    (libexec/"teams").install "teams/claudecode-best" if claudecode
     (libexec/"tests").install Dir["tests/*.{mjs,py,sh}"], "tests/README.md"
     (libexec/"tests/guardrail").install Dir["tests/guardrail/*"]
     (bin/"opencode-team").write <<~EOS
@@ -58,6 +61,15 @@ class OpencodeTeam < Formula
       exec "#{opt_prefix}/libexec/bin/opencode-team" "$@"
     EOS
     chmod 0755, bin/"opencode-team"
+    # ClaudeCode BEST is qualified on macOS only.
+    return unless claudecode
+    return unless OS.mac?
+
+    (bin/"claudecode").write <<~EOS
+      #!/bin/bash
+      exec "#{opt_prefix}/libexec/bin/claudecode" "$@"
+    EOS
+    chmod 0755, bin/"claudecode"
   end
 
   test do
@@ -96,6 +108,8 @@ class OpencodeTeam < Formula
     # Homebrew already sandboxes this block. Release CI runs the complete
     # installed guardrail smoke separately: macOS cannot nest Seatbelt profiles.
     assert_predicate libexec/"tests/guardrail/profile.sb", :file?
+    assert_predicate libexec/"teams/claudecode-best/setup.sh", :file?
+    assert_match "Usage: claudecode best", shell_output("#{bin}/claudecode 2>&1", 2) if OS.mac?
     external_path = testpath/"unrelated-working-directory"
     external_path.mkpath
     Dir.chdir(external_path) do

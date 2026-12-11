@@ -1,0 +1,51 @@
+{
+  "forceLoginMethod": "claudeai",
+  "model": "sonnet",
+  "availableModels": ["sonnet", "haiku", "opus"],
+  "effortLevel": "medium",
+  "modelSettings": {
+    "claude-sonnet-5-5": {
+      "effortLevel": "medium"
+    }
+  },
+  "fastMode": false,
+  "remoteControlAtStartup": true,
+  "language": "italian",
+  "tui": "fullscreen",
+  "viewMode": "verbose",
+  "showThinkingSummaries": true,
+  "showTurnDuration": true,
+  "bashEditDiffEnabled": true,
+  "preferredNotifChannel": "iterm2_with_bell",
+  "inputNeededNotifEnabled": true,
+  "agentPushNotifEnabled": true,
+  "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "^(handoff.*|copia-resoconto)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.config/claudecode/best/fallback/node\" \"$HOME/.config/claudecode/best/handoff/handoff.mjs\" || { echo 'AI Handoff non disponibile.' >&2; exit 2; }",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"$HOME/.config/claudecode/best/statusline.sh\"",
+    "refreshInterval": 60
+  },
+  "env": {
+    "CLAUDE_CODE_DISABLE_FAST_MODE": "1",
+    "IMPECCABLE_NO_TELEMETRY": "1",
+    "IMPECCABLE_NO_UPDATE_CHECK": "1",
+    "IMPECCABLE_OFFLINE": "1"
+  },
+  "permissions": {
+    "defaultMode": "default",
+    "disableBypassPermissionsMode": "disable"
+  }
+}

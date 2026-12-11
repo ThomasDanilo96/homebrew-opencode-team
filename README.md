@@ -1,5 +1,20 @@
 # OpenCode Team
 
+This tap distributes two products: **OpenCode Team** (this page) and
+**ClaudeCode BEST** (`claudecode best`), an isolated profile for Anthropic's
+native Claude Code with OpenAI Codex, selected skills and MCP servers, on macOS 26
+Apple silicon. It needs your own Claude and ChatGPT subscriptions:
+
+```sh
+brew tap ThomasDanilo96/opencode-team
+brew trust --formula ThomasDanilo96/opencode-team/opencode-team
+brew install ThomasDanilo96/opencode-team/opencode-team
+claudecode best setup
+```
+
+See the [ClaudeCode BEST guide](docs/claudecode-best.md) for sign-in, updates,
+uninstall, Desktop, screenshots, limits and third-party licenses.
+
 Two isolated profiles on **OpenCode V2**, with one launcher and config
 generator (`shared/profiles.mjs`). Native V2 owns agents, tools, permissions,
 skills, MCP and sessions. No extra server, router, daemon, OmO, Codex bridge

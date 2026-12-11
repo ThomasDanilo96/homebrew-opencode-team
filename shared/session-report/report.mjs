@@ -159,7 +159,7 @@ function assistantText(message) {
 
 // A conclusion is an authored document, not a collection of excerpts. Redact
 // secret payloads without flattening its prose, tables, paths or fenced code.
-function redactConclusion(text) {
+export function redactConclusion(text) {
   let redactions = 0;
   const hide = () => { redactions++; return '[redatto]'; };
   const blocks = text

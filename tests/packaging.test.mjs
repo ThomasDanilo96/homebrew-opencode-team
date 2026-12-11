@@ -26,6 +26,7 @@ test('Homebrew formula installs the launcher without obsolete assets', (t) => {
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const mock = `require 'pathname'
 require 'fileutils'
+module OS; def self.mac?; true; end; end
 class Pathname
   def install(*sources)
     mkpath
@@ -73,8 +74,9 @@ formula.install
   const version = spawnSync(launcher, ['version'], { cwd: temp, encoding: 'utf8' });
   assert.equal(version.status, 0, version.stderr);
   assert.equal(version.stdout.trim(), `OpenCode Team ${fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim()}`);
-  for (const legacy of ['core', 'teams', 'benchmarks']) assert.equal(fs.existsSync(path.join(temp, 'libexec', legacy)), false);
-  assert.deepEqual(fs.readdirSync(path.join(temp, 'bin')), ['opencode-team']);
+  assert.deepEqual(fs.readdirSync(path.join(temp, 'libexec/teams')), ['claudecode-best']);
+  for (const legacy of ['core', 'benchmarks']) assert.equal(fs.existsSync(path.join(temp, 'libexec', legacy)), false);
+  assert.deepEqual(fs.readdirSync(path.join(temp, 'bin')).sort(), ['claudecode', 'opencode-team']);
   assert.ok(fs.existsSync(path.join(temp, 'share/zsh/site-functions/_opencode-team')));
   assert.equal(fs.readFileSync(path.join(temp, 'libexec/shared/disk-cleanup.sh'), 'utf8'),
     fs.readFileSync(path.join(root, 'shared/disk-cleanup.sh'), 'utf8'));
@@ -121,9 +123,9 @@ test('published archive identity stays immutable while candidate versions can ad
   const url = source.match(/^  url "([^"]+)"$/m)[1];
   const sha = source.match(/^  sha256 "([0-9a-f]{64})"$/m)[1];
   // Pin the published archive, not HEAD: CI must not compare a commit to itself.
-  const publishedVersion = '0.3.14';
+  const publishedVersion = '0.3.15';
   const oldURL = `https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v${publishedVersion}.tar.gz`;
-  const oldSHA = '06b144ba8a385b9e85b955aaba820c2f3080aaa98d9f2306e0ba9f0a1efccc41';
+  const oldSHA = 'dbccd5cc17a55d351a27f7177e39f76fb62038ddcf62e3429c386fd0eb862151';
   const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
   assert.match(version, /^\d+\.\d+\.\d+$/);
   const compare = (a, b) => a.split('.').reduce((order, part, i) => order || Math.sign(Number(part) - Number(b.split('.')[i])), 0);
@@ -178,6 +180,7 @@ test('staging candidate installs guarded test surface and runs installed smoke w
   assert.match(rendered, /b92f181b3b748d1abbc2afd94af6aa7d8c8fca29/);
   const mock = `require 'pathname'
 require 'fileutils'
+module OS; def self.mac?; true; end; end
 class Pathname
   def install(*sources)
     mkpath
@@ -297,7 +300,7 @@ test('release handoff binds archive, commit, source and complete operational ins
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const source = path.join(temp, 'source with spaces');
   fs.mkdirSync(source);
-  for (const name of ['bin', 'shared', 'tests', 'Formula', 'completions', '.github', 'VERSION']) {
+  for (const name of ['bin', 'shared', 'tests', 'Formula', 'completions', '.github', 'VERSION', 'teams/claudecode-best']) {
     fs.cpSync(path.join(root, name), path.join(source, name), { recursive: true });
   }
   const git = args => {

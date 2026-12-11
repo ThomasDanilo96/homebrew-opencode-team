@@ -76,7 +76,7 @@ copy_tree() {
   mkdir -p "$dst"
   cp -a "$src/." "$dst/"
 }
-for d in bin shared tests Formula completions .github; do
+for d in bin shared tests Formula completions .github teams/claudecode-best; do
   if [ -d "$REPO/$d" ]; then
     copy_tree "$REPO/$d" "$STAGING/$d"
   fi
