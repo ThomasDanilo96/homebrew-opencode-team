@@ -104,19 +104,19 @@ This is functional acceptance, **not** a load/performance or comparative benchma
 
 Useful native sessions:
 
-- Parent: `ses_eabdb6dfdffezSxKIvjB5ehsga`
-- Explore/Go: `ses_eabdb3692ffeJDNUO6N2smGB44`
-- General/Go: `ses_eabda118bffe12lkdbECweMfiY`
-- Reviewer/OpenAI: `ses_eabd94e26ffeCAot7ZfRFBXUD7`
+- Parent: `sessione-41`
+- Explore/Go: `sessione-42`
+- General/Go: `sessione-43`
+- Reviewer/OpenAI: `sessione-44`
 
 Earlier current-config checks also verified the original shared AGENTS.md was
 loaded by both parent and native Reviewer without file/tools in the answer task:
 both returned its heading and exact `is_ready`, `errors`, `warnings`,
-`preflight_profile` contract names (Reviewer `ses_eac3426ccfferffBaduYDUQNik`).
+`preflight_profile` contract names (Reviewer `sessione-45`).
 The authenticated native catalog listed Sol low/medium/high/xhigh/max, with low
 resolved through native settings and the ChatGPT OAuth backend. A default BEST
 run without `--model` exited **0**, ran **4/4** tests, and exported Sol
-(`ses_eac2da978ffeMFfMmtxvqrqAUo`); this established settings, not billing savings.
+(`sessione-46`); this established settings, not billing savings.
 Before Go login an explicit Go model failed `Model unavailable` (exit **1**),
 while implicit selection succeeded through available OpenAI. That earlier outcome
 was not Go acceptance; actual Go operation is now verified above.
@@ -128,7 +128,7 @@ was not Go acceptance; actual Go operation is now verified above.
   native export confirmed `team-free/mimo-v2.6-flash-free`.
 - Earlier FREE model listing was exactly that singleton. A real fixture edit
   achieved RED **1 pass/3 fail, exit 1** → GREEN **4/4, exit 0**, unchanged tests,
-  working Serena and native resume (`ses_eac4ec860ffeUdwTgHDFwv1Ops`).
+  working Serena and native resume (`sessione-47`).
 - Explicit FREE overrides `--model openai/gpt-6.1-sol` and
   `--model team-free/gpt-6.1-sol` each exited **1**, `Model unavailable`, without a
   paid request. Zero recorded inference cost is not an invoice audit.
@@ -185,8 +185,8 @@ keg was removed and reinstalled with `brew install`. Existing packages were not
 removed. One payload check initially looked for the completion in `libexec` and
 failed; checking its actual `share/zsh/site-functions` destination passed.
 
-Installed native-export sessions: parent `ses_eabb81cf5ffeT8Njbxqi6dlOta`, General/Go
-`ses_eabb7fca2ffe7xzrGjwftooGrh`, FREE `ses_eabb7b2c5ffe6ZhXd429qXVFWo`. They confirm
+Installed native-export sessions: parent `sessione-48`, General/Go
+`sessione-49`, FREE `sessione-50`. They confirm
 `openai/gpt-6.1-sol`, `opencode-go/minimax-m3`, and `team-free/mimo-v2.6-flash-free`.
 The installed launcher used existing disposable acceptance roots; no credential
 copying was needed.
@@ -278,8 +278,8 @@ confirmed both remote gates without changing authentication or permissions.
 - A live run through the normal installed launcher and normal BEST roots delegated
   Sol → Go General, executing **5/5 tests, exit 0** in the disposable fixture.
   Native exports confirm `openai/gpt-6.1-sol` parent
-  `ses_eab9b5f0bffeJTC7dw47im5zQb` and `opencode-go/minimax-m3` General
-  `ses_eab9b47aeffe11h8o7ZyRtsP4Y`. Normal FREE replied `STABLE_FREE_OK`; its export
+  `sessione-51` and `opencode-go/minimax-m3` General
+  `sessione-52`. Normal FREE replied `STABLE_FREE_OK`; its export
   confirms only `team-free/mimo-v2.6-flash-free`.
 - Classic `opencode.jsonc`, `cli.json`, original `AGENTS.md` and native OpenCode
   executable remain unchanged by checksum/mtime/mode and executable-target checks.

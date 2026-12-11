@@ -74,16 +74,16 @@ not a higher delegate count. Small tasks still used zero children: 3 requests in
 both runs; 10.477s / 7.380s, input 83,113 / 84,479, output 92 / 106, cache-read
 43,776 / 44,928. No claim of small-task token reduction.
 
-Baseline parent: `ses_eaaeaa7c5ffeIewi7Z3IExBzeU`.
-Accepted candidate parent: `ses_eaae0f97effedWaWj2n8cFZU7N`.
+Baseline parent: `sessione-02`.
+Accepted candidate parent: `sessione-03`.
 
 | Candidate child | Agent / actual message model | Session ID |
 | --- | --- | --- |
-| Contract map | Explore / Go MiMo Flash | `ses_eaae0ae3effedYYP8ORn7HOxs2` |
-| Alpha writer | General / Go MiniMax M3 | `ses_eaae0ae3dffe71Kp8WE49LA4AA` |
-| Beta writer | General / Go MiniMax M3 | `ses_eaae0ae3affeOkdPDDI50OBZ44` |
-| Critical analysis | Specialist / Sol Medium | `ses_eaae0ae3affdanaTKbS3uaRLR9` |
-| Post-implementation review | Reviewer / Sol Medium | `ses_eaae00327ffeox5av5fkQOQqxE` |
+| Contract map | Explore / Go MiMo Flash | `sessione-04` |
+| Alpha writer | General / Go MiniMax M3 | `sessione-05` |
+| Beta writer | General / Go MiniMax M3 | `sessione-06` |
+| Critical analysis | Specialist / Sol Medium | `sessione-07` |
+| Post-implementation review | Reviewer / Sol Medium | `sessione-08` |
 
 All four initial children were created within 5ms; actual assistant execution
 intervals overlap. Parent native exports contain four foreground calls in one
@@ -154,13 +154,13 @@ exit 0. It is an evidence test, not an installed runtime orchestration gate.
   `doctor` exited 0. `/opt/homebrew/bin/opencode-team version` reports 0.3.0;
   native OpenCode remains 2.0.32. Installed executable, VERSION and all profile
   assets match the verified official archive byte-for-byte.
-- Installed BEST structured E2E parent: `ses_eaac4e08dffeS9DRTcUm6YOCIc`.
+- Installed BEST structured E2E parent: `sessione-09`.
   Actual foreground children:
-  - Explore Go MiMo: `ses_eaac48c34ffevkI5qJi7sMeb9e`.
-  - General Go MiniMax: `ses_eaac48c22ffeNVlL2yQKHaBeJN`.
-  - General Go MiniMax: `ses_eaac48c27ffejbgBv7URBVMdZn`.
-  - Specialist Sol Medium: `ses_eaac48c13ffeyJKhHZxvgiQfqE`.
-  - Subsequent Reviewer Sol Medium: `ses_eaac38246ffeP7HWy59yYX3C3c`.
+  - Explore Go MiMo: `sessione-10`.
+  - General Go MiniMax: `sessione-11`.
+  - General Go MiniMax: `sessione-12`.
+  - Specialist Sol Medium: `sessione-13`.
+  - Subsequent Reviewer Sol Medium: `sessione-14`.
 - Native export audit passed 6/6, exit 0, on the installed sessions: four initial
   calls in one response, overlapping execution, disjoint actual writes, Medium
   specialist/reviewer, Build Low definition/default, reviewer after writers,
@@ -170,7 +170,7 @@ exit 0. It is an evidence test, not an installed runtime orchestration gate.
   cache-read 1,396,113. This later trial was slower than the baseline observation;
   there is **no claim of consistent latency improvement**. Request/context counts
   and native execution semantics, not a selected fast timing, justify the change.
-- Installed FREE: `ses_eaac4e0a9ffelmvHLUzNsHtjPf`, `FREE_030_OK`, exit 0; actual
+- Installed FREE: `sessione-15`, `FREE_030_OK`, exit 0; actual
   assistant model provider verified as `team-free`, no tools or paid fallback.
 - Final preservation checks: FREE and Premium byte hashes unchanged; historical
   auth metadata and every pre-existing backup retained. The 0.2.1 baseline session
@@ -203,7 +203,7 @@ place, with temporary config/state/cache, no credential import and no installati
 
 | Observation | Previous BEST | Strict candidate |
 | --- | --- | --- |
-| Native Build session | `ses_ea614e528ffelX11cn4CFlZsXv` | `ses_ea6146efffferJmkjyxdTtOxyc` |
+| Native Build session | `sessione-16` | `sessione-17` |
 | Threshold test before / after | exit 1 / 0 | exit 1 / 0 |
 | Application result | 20 lines; classes/factory retained | 2 lines; one existing function |
 | Application files added | 0 | 0 |
@@ -215,7 +215,7 @@ returned `ABSENT` on the previous supplement, but quoted the exact new concrete-
 complexity FAIL rule on the candidate. This observes instruction availability in
 the model context, beyond the mock test's generated-file/config reference checks.
 
-Negative control: native Reviewer `ses_ea6129c45ffelVsUv0Cdpunf11`, actual message
+Negative control: native Reviewer `sessione-18`, actual message
 model Sol **Medium**, inspected a proposed `ShippingFeeService.calculate()` wrapper
 delegating to the function with no consumer. Verdict: **Request changes** (rejection,
 not the literal label FAIL), citing `review.patch:9–11`, requiring class removal,
@@ -272,7 +272,7 @@ implied by local tests.
   `opencode-team setup` and `doctor`: exit 0. Homebrew also upgraded transitive/
   declared dependencies c-ares 1.34.8 → 1.34.9, ca-certificates 2026-09-25 →
   2026-09-25_1 and uv 0.13.1 → 0.13.3; no general upgrade was requested.
-- Installed native fixture session `ses_ea5e8929fffediuBSfMbuOuydk`: same task,
+- Installed native fixture session `sessione-19`: same task,
   20-line overengineered source → existing 2-line function, frozen tests unchanged,
   initial unittest exit 1, native coding and final unittest exit 0.
 - Nine installed package assets match the official archive; generated BEST rules
@@ -281,7 +281,7 @@ implied by local tests.
   `share/zsh/site-functions` destination passed, without package changes.
 - Five FREE/Premium hashes unchanged; all prior backups and the 0.3.0 keg retained.
   Existing auth metadata unchanged; auth/DB file identities and modes preserved.
-  Historical 0.3.0 session `ses_eaac4e08dffeS9DRTcUm6YOCIc` remains retrievable.
+  Historical 0.3.0 session `sessione-09` remains retrievable.
   No credentials imported, database rewritten or session migrated.
 - Version caveat: the initial comparison did not capture the native binary version;
   it must not be inferred from the historical 0.3.0 validation above. Installed
@@ -372,12 +372,12 @@ only parents: native `subagent` creates and runs children from mock tool calls.
 
 Observed PASS: five mock requests, zero real-provider requests, no retries:
 
-- Simple `ses_e69c2d4e9ffeAcaPGJXQ0UHKS2`: zero children.
-- Structured parent `ses_e69c2d48bffelJBjszhXgPLOw2`: actual assistant Sol Low,
+- Simple `sessione-20`: zero children.
+- Structured parent `sessione-21`: actual assistant Sol Low,
   two foreground native tool calls with `state.status: completed` and child IDs.
-- Explore `ses_e69c2d456ffeCzO09CXygOs5RU`: matching parentID, actual assistant
+- Explore `sessione-22`: matching parentID, actual assistant
   `opencode-go/mimo-v2.6-flash`, session `outcome: succeeded`.
-- General `ses_e69c2d455ffetAR3MGY7sy4zhv`: matching parentID, actual assistant
+- General `sessione-23`: matching parentID, actual assistant
   `opencode-go/qwen3.7-plus`, session `outcome: succeeded`.
 - Both results reach the parent's next model request. Children do not receive the
   delegation tool. Native execution intervals overlap.
@@ -416,7 +416,7 @@ not explicitly prohibit equating service availability with incident closure.
 The correction consolidates that rule in `shared/instructions.md`.
 
 One native BEST behavioral check, exit 0, archived session
-`ses_e07696476ffe6B56XcJsOvuVCW` (`best run --archived --format json`).
+`sessione-24` (`best run --archived --format json`).
 The simulated prompt supplied valid unit/integration PASS and rollout preparation,
 operational qualification not run, installation unauthorized, service available,
 incident still quarantined, recovery incomplete and unauthorized, with journals

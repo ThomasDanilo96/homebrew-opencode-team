@@ -146,13 +146,13 @@ contain only test data. No destructive command ran against a real repository.
 - Standard Explore: external GitHub/Python/script reads and Serena pattern search
   succeeded. Standard General wrote both fixtures, ran both tests and committed
   `358d7ef`. Independent Reviewer read all three external sources without edits.
-- New standard CLI session `ses_e87a92e04ffeIQH2vyxSknEAx3` read external sources
+- New standard CLI session `sessione-37` read external sources
   and wrote the Python fixture marker without approval.
 - New BEST CLI session committed `c57c70f`, with external reads, marker write,
   Node/Python tests and Git add all succeeding.
-- BEST native subagents: Explore `ses_e879d21eefferJ7lcmPgXIw04b` read all external
-  sources; General `ses_e879d21a0ffeh1GoZEf805ur9i` wrote/read back its marker;
-  Reviewer `ses_e879d2047ffeuwJfInC9S71BHH` independently read without mutation.
+- BEST native subagents: Explore `sessione-38` read all external
+  sources; General `sessione-39` wrote/read back its marker;
+  Reviewer `sessione-40` independently read without mutation.
   General used native `write` rather than requested `patch`; both share `edit`.
 - BEST Serena initial instructions, pattern search and Python symbol overview
   succeeded. Standard TypeScript symbol overview and pattern search succeeded;

@@ -1406,19 +1406,19 @@ reload forzato, riscrittura o riavvio di sessioni esistenti. Il profilo locale g
 questo plugin nel checkout canonico: nessun setup o cambio configurazione necessario.
 
 **Qualifica reale:** un primo tentativo è stato fermato prima dell'invio da
-riserve concorrenti (`ses_e07463c31ffeS2u1nGqQiOOYUB`). Dopo nuova evidenza di
+riserve concorrenti (`sessione-30`). Dopo nuova evidenza di
 headroom, una sola richiesta effettiva ha restituito `HIGH_OAUTH_OK`:
-`ses_e07420a86ffeRQH2GG4H8EPdN8`, modello registrato
+`sessione-31`, modello registrato
 `openai/gpt-6.2-sol#high`, 48.234 input / 8 output, nessun tool,
 `model.request=PASSED` e handshake OAuth `liveSubscription=true`, modalità active.
-Low automatico reale: `ses_e073e90ebffer9hEWjWHQaKlLE`, variante `low`,
+Low automatico reale: `sessione-32`, variante `low`,
 48.350 input / 7 output, selezione persistente assente.
 
 **Unico confronto:** stessa fixture port, file iniziali e mandato; correzione,
 RED/GREEN con test congelati, riuso della precedente evidenza integration,
 bundle con SHA-256, installazione non autorizzata. Medium preesistente
-`ses_e07b5398dffeDcUv32gkR9Q85b`; High
-`ses_e0740e2d0ffelsMfz52DrgP1ok`.
+`sessione-33`; High
+`sessione-34`.
 
 | Misura osservata | Medium | High |
 |---|---:|---:|
@@ -1466,8 +1466,8 @@ stato quota, senza modificare sessioni, lease o policy. Due fallimenti reali:
 
 | Sessione | Fallimento UTC | Ultima variante assistant registrata |
 |---|---|---|
-| `ses_e07746ed1ffeA1u9UB77LdeJKh` | 20 novembre, 14:10:09.426 | High |
-| `ses_e06c27ee9ffe0BjRmWeFaMzxck` | 20 novembre, 14:10:42.196 | High |
+| `sessione-35` | 20 novembre, 14:10:09.426 | High |
+| `sessione-36` | 20 novembre, 14:10:42.196 | High |
 
 Entrambi terminano con `calibrated-request-envelope`. Le decisioni adiacenti
 registrano `quota-headroom`, applicato a `openai/gpt-6.2-sol#high`.

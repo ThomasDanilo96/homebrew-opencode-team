@@ -51,7 +51,7 @@ on reads do not prevent indirect access through shell, scripts or SSH.
   General created `add.py` and `test_add.py`, ran 4 failing tests (exit 1), fixed
   addition and ran 4 passing tests (exit 0). Reviewer read only the two files,
   without shell or modifications. Parent session:
-  `ses_eab5a730affeuywtlvRqBLSRTe`; no `Permission required` in its JSON events.
+  `sessione-25`; no `Permission required` in its JSON events.
   The launcher is still the installed 0.2.0 launcher reading candidate configuration;
   this does not prove a new Homebrew package has been distributed.
 - Actual `opencode-team free run`: exit 0, returned `FREE_OK`, no tools or fallback.
@@ -109,11 +109,11 @@ and Homebrew gates pass. Tag v0.2.0 and the Premium configuration were not chang
 - Normal Homebrew upgrade installed only OpenCode Team 0.2.0 → 0.2.1, with cleanup
   disabled to retain the prior keg. `brew test`, installed `setup` and `doctor`
   exited 0. `/opt/homebrew/bin/opencode-team version` reports `OpenCode Team 0.2.1`.
-- Installed-package BEST E2E session `ses_eab4157f8ffecXRVj6MB2Fziam`, no `--auto`:
+- Installed-package BEST E2E session `sessione-26`, no `--auto`:
   env-prefixed Python printed `release_021`; patch created and modified fixture
   `prima` → `dopo`; native General delegation created `GENERAL_OK`; final shell
   assertions exited 0. No `Permission required` in the JSON events.
-- Installed-package FREE E2E session `ses_eab41586cffevT8NvGsYS06EkL` returned
+- Installed-package FREE E2E session `sessione-27` returned
   `FREE_021_OK`, exit 0, without tools or model overrides.
 
 Authentication, sessions, existing backups, FREE policy and Premium configuration
