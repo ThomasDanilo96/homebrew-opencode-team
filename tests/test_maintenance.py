@@ -1134,7 +1134,8 @@ class MaintenanceTests(unittest.TestCase):
         db.close()
         self.state.mkdir(parents=True, mode=0o700)
         snapshots = self.state / maintenance.SNAPSHOTS
-        snapshots.mkdir(mode=0o755)
+        snapshots.mkdir()
+        snapshots.chmod(0o755)  # mkdir's mode is filtered by the caller's umask
         with self.assertRaises(ValueError):
             maintenance.snapshot(self.db, self.state, "best")
         snapshots.chmod(0o700)
