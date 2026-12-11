@@ -47,7 +47,7 @@ class EvidenceTests(unittest.TestCase):
         self.plist = self.root / "job.plist"
         self.plist.write_bytes(plistlib.dumps({
             "Label": evidence.LABEL,
-            "ProgramArguments": ["/usr/bin/python3", str(self.script)],
+            "ProgramArguments": ["/usr/bin/python3", str(self.script), "--scheduled"],
             "StartCalendarInterval": {"Hour": 4, "Minute": 15},
             "StandardOutPath": str(self.log), "StandardErrorPath": str(self.log),
         }))
@@ -56,6 +56,7 @@ class EvidenceTests(unittest.TestCase):
                        "print_exit_code": 0}
         self.addCleanup(patch.stopall)
         patch.object(evidence, "default_paths", return_value=self.paths).start()
+        patch.dict(os.environ, {"OPENCODE_TEAM_HOME": str(self.root)}).start()
         patch.object(evidence, "launch_state", side_effect=lambda: dict(self.launch)).start()
 
     def create_snapshot(self, profile, suffix):

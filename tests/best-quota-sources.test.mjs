@@ -54,11 +54,14 @@ test('credential resolution failures become a denied connection without exportin
   assert.equal(await subscriptionConnection(ctx, 'openai'), null);
 });
 
-test('actual transport must match both subscription destination and the active runtime OAuth credential', async () => {
+test('transport verification resolves the active OAuth credential instead of failing before lookup', async t => {
   const ctx = context({ openai: { type: 'oauth', methodID: 'codex', access: 'mock-subscription', expires: Date.now() + 60000 } });
+  const resolve = t.mock.method(ctx.integration.connection, 'resolve');
   const event = { model: { providerID: 'openai' }, request: new Request('https://chatgpt.com/backend-api/codex/responses',
     { headers: { Authorization: 'Bearer mock-subscription' } }) };
+  // The shadowed credential threw before the verifier could resolve the connection.
   assert.equal(await verifySubscriptionTransport(ctx, event), true);
+  assert.deepEqual(resolve.mock.calls.map(call => call.arguments), [[{ id: 'openai' }]]);
   assert.equal(await verifySubscriptionTransport(ctx, { ...event, request: new Request('https://api.openai.com/v1/responses',
     { headers: { Authorization: 'Bearer mock-subscription' } }) }), false);
   assert.equal(await verifySubscriptionTransport(ctx, { ...event, request: new Request(event.request.url,

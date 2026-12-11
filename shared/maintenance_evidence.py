@@ -23,10 +23,15 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from maintenance import check_gzip, check_snapshot_sqlite
+from maintenance import (
+    PROFILES,
+    check_gzip,
+    check_snapshot_sqlite,
+    maintenance_locations,
+)
 
 LABEL = "io.opencode-team.safe-caches"
-TASKS = tuple(profile + "." + task for profile in ("best", "free")
+TASKS = tuple(profile + "." + task for profile in PROFILES
               for task in ("sessions", "snapshot", "reclaim")) + ("caches", "updates")
 TASK_STATES = {"sessions": ("advisory-only",), "snapshot": ("created", "unchanged"),
                "reclaim": ("ok", "deferred", "not-configured"), "caches": ("ok",),
@@ -75,10 +80,9 @@ def digest_file(path):
 
 def default_paths():
     home = Path.home()
-    team = os.environ.get("OPENCODE_TEAM_HOME")
-    state = Path(team) / "state" if team else home / ".local/state/opencode-team"
+    _, state = maintenance_locations()
     return {"plist": str(home / "Library/LaunchAgents" / (LABEL + ".plist")),
-            "state": str(state / "maintenance")}
+            "state": str(state)}
 
 
 def launch_state():
@@ -123,7 +127,7 @@ def snapshot_evidence(root):
     if not root.exists():
         return {"entries": entries, "unknown_artifacts": unknown}
     for profile_dir in sorted(root.iterdir()):
-        if profile_dir.name not in ("best", "free") or profile_dir.is_symlink() or not profile_dir.is_dir():
+        if profile_dir.name not in PROFILES or profile_dir.is_symlink() or not profile_dir.is_dir():
             unknown.append(profile_dir.name)
             continue
         for directory in sorted(profile_dir.iterdir()):
@@ -164,10 +168,11 @@ def snapshot_evidence(root):
 
 def capture():
     paths = default_paths()
+    state = Path(paths["state"])
     plist_bytes = read_bytes(paths["plist"], 65536)
     plist = plistlib.loads(plist_bytes)
     args = plist.get("ProgramArguments", [])
-    if (plist.get("Label") != LABEL or len(args) != 2
+    if (plist.get("Label") != LABEL or len(args) not in (2, 3) or args[2:] not in ([], ["--scheduled"])
             or args[0] != "/usr/bin/python3" or Path(args[1]).name != "maintenance.py"):
         raise ValueError("unexpected-maintenance-command")
     # Homebrew's opt path is a symlink; resolving this read-only code input is intentional.
@@ -187,7 +192,7 @@ def capture():
                       "schedule": plist.get("StartCalendarInterval")},
             "script": {"path": str(script), "sha256": digest_file(script),
                        "version": read_bytes(script.parent.parent / "VERSION", 128).decode().strip()},
-            "logs": logs, "snapshots": snapshot_evidence(Path(paths["state"]) / "snapshots-v1")}
+            "logs": logs, "snapshots": snapshot_evidence(state / "snapshots-v1")}
 
 
 def utc_timestamp(value):
