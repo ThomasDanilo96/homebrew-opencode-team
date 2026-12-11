@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.17
+
+- BEST balances subscription routing against each renewal budget.
+- BEST keeps the current mandate and checklist across verified compaction before declaring completion.
+- Updated BEST engineering, delegation and testing guidance.
+- Maintenance evidence follows the shared profile list and state location, and accepts the scheduled launch argument.
+
 ## 0.3.16
 
 - Add ClaudeCode BEST (`claudecode best`) for macOS on Apple silicon: an isolated native Claude Code profile with the official Codex plugin, pinned skills and MCP servers, status line and AI Handoff. Run `claudecode best setup` after installing; see `docs/claudecode-best.md`.
