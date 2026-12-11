@@ -449,6 +449,27 @@ test('lock acquisition tolerates a holder unlinking the lock during lstat', asyn
   assert.equal(readQuotaState(file).policy.mode, 'active');
 });
 
+test('a writer replacing the state during lstat or fstat is not mistaken for a hardlink', async t => {
+  const { file } = fixture(t);
+  await updateQuotaState(file, state => ({ ...state, policy: { mode: 'active' } }));
+  // Linux and macOS can report the superseded inode, with no links left.
+  for (const method of ['lstatSync', 'fstatSync']) {
+    const original = fs[method];
+    let raced = false;
+    const mock = t.mock.method(fs, method, (target, ...args) => {
+      const stat = original(target, ...args);
+      if (!raced && stat.isFile() && (method === 'fstatSync' || target === file)) {
+        stat.nlink = 0;
+        raced = true;
+      }
+      return stat;
+    });
+    assert.equal(readQuotaState(file).policy.mode, 'active');
+    mock.mock.restore();
+    assert.ok(raced, method);
+  }
+});
+
 test('old locks with a live or unknown owner time out without changing state', async t => {
   const { file } = fixture(t);
   await updateQuotaState(file, state => ({ ...state, policy: { mode: 'active' } }));

@@ -546,7 +546,7 @@ export function decideQuota({ kind, candidates, forecast: prediction, previous, 
 }
 
 // Reject symlinks in *every* existing path component, not just the final file.
-function checkPath(file, create = false, contendedLock = false) {
+function checkPath(file, create = false) {
   if (typeof file !== 'string' || !file || file.includes('\0')) throw new Error('unsafe quota path');
   const absolute = path.resolve(file);
   const parts = absolute.split(path.sep).filter(Boolean);
@@ -570,10 +570,9 @@ function checkPath(file, create = false, contendedLock = false) {
         throw new Error('quota directory must be private (0700) and owned by the current user');
       }
     } else {
-      // macOS can report the old regular inode after another writer unlinks
-      // its lock. O_EXCL still decides who owns the current directory entry.
-      if (contendedLock && stat.isFile() && stat.nlink === 0 && stat.uid === process.getuid()) continue;
-      if (!stat.isFile() || stat.nlink !== 1 || stat.uid !== process.getuid()) throw new Error('unsafe quota file or hardlink');
+      // No links left means another writer just replaced or removed this entry:
+      // that is not a hardlink. O_EXCL and O_NOFOLLOW still guard what is opened.
+      if (!stat.isFile() || stat.nlink > 1 || stat.uid !== process.getuid()) throw new Error('unsafe quota file or hardlink');
     }
   }
   return absolute;
@@ -797,7 +796,7 @@ function readQuotaDocument(file) {
   try {
     descriptor = fs.openSync(absolute, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const stat = fs.fstatSync(descriptor);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > MAX_BYTES) throw new Error('unsafe quota state file');
+    if (!stat.isFile() || stat.nlink > 1 || stat.size > MAX_BYTES) throw new Error('unsafe quota state file');
     const content = fs.readFileSync(descriptor, 'utf8');
     return { state: cleanState(JSON.parse(content), Date.now()), content, mode: stat.mode };
   } catch (error) {
@@ -833,7 +832,7 @@ function breakStaleLock(lock) {
   // if a waiting process exits. Repeat all evidence after taking the guard.
   if (!orphanedLock(lock)) return false;
   const guard = `${lock}.reap`;
-  checkPath(guard, false, true);
+  checkPath(guard);
   let guardFd;
   try { guardFd = fs.openSync(guard, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); }
   catch (error) { if (error.code === 'EEXIST') return false; throw error; }
@@ -868,7 +867,7 @@ export async function updateQuotaState(file, callback, options = {}) {
     if (attempted && performance.now() >= Math.min(deadline, progressDeadline)) throw new Error('quota state locked');
     attempted = true;
     checkPath(absolute);
-    checkPath(lock, false, true);
+    checkPath(lock);
     try { descriptor = fs.openSync(lock, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;

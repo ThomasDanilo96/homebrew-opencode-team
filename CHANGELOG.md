@@ -7,6 +7,7 @@
 - Updated BEST engineering, delegation and testing guidance.
 - Maintenance evidence follows the shared profile list and state location, and accepts the scheduled launch argument.
 - Daily backups get 600 seconds instead of 240, so a slow night on a large database can still finish; every integrity check is unchanged.
+- Fix a rare "unsafe quota file or hardlink" failure when the BEST quota state was read while another process replaced it. Hardlinks are still rejected.
 
 ## 0.3.16
 
