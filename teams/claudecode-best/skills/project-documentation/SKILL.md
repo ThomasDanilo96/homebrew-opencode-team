@@ -97,6 +97,10 @@ alternatives that are not evidenced: write "non documentate".
 - One authoritative place per fact or procedure; link instead of copying.
 - Every statement verifiable from the repository or the user. Separate what is
   implemented, what was verified locally, and what is known about production.
+- A procedure is written so that its reader never needs to open the source it
+  came from: exact command, prerequisites, what fails without them and why. Name
+  the origin as a reference, never as required reading ("vedi X" for the command
+  itself sends the next reader to rediscover it).
 - Commands: write only those defined by the repository. Say "non verificato"
   for a command you did not run, where it matters.
 - No secrets, credentials, personal paths, session history or test counts.

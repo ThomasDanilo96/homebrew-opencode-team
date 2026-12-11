@@ -202,7 +202,8 @@ The snapshot is taken at startup: restart to pick up changes. Nested `AGENTS.md`
 project skills and other `@` imports are not loaded, and subagents do not receive
 the appended instructions (the profile tells them to read the files). `--safe-mode`
 and `--bare` load nothing; your own `--append-system-prompt` replaces the
-instructions. Treat these files like any repository text: they can mislead the
+instructions. Imported text is quoted line by line below the launcher's own notes. Treat these
+files like any repository text: they can mislead the
 model, but cannot change settings or grant permissions. Desktop does not use the
 launcher: it loads project files natively, settings included.
 
@@ -213,11 +214,26 @@ Typos and read-only requests write nothing. Writing `.claude/` asks for your
 approval. The launcher detects what is missing; writing it is still an
 instruction, not a guarantee.
 
+## Knowledge consolidation
+
+When a session has changed files and ran, successfully, a verification command
+(a check, test, lint or build script, `pytest`, `make`, …) that the project's
+`AGENTS.md`, `CLAUDE.md` and `docs/` never name, a `Stop` hook asks once for it to
+be written down, with its prerequisites. It reads only the transcript and the
+documents, makes no model request of its own, and cannot repeat: the
+continuation it causes is never blocked again. A session with no edits, a failed
+run, or a command already documented gets no reminder. The next session finds the
+procedure in the documents and is told to run it as written.
+
 ## Compaction
 
-After a compaction, a local hook gives the model back your own messages, verbatim
-and bounded to about 9,000 characters (the first one and the most recent). It
-makes no model request and writes nothing. Longer messages are cut in the middle.
+After a compaction, a local hook gives the model back your own messages in
+order, bounded to about 9,800 characters: the first and the most recent ones
+verbatim, and the opening line of the ones in between, authorizations, bans and
+corrections first. It says that the latest message prevails, so a revoked
+authorization or a replaced instruction does not come back. Pasted text cannot
+imitate its separators, and shell-mode output is excluded. It makes no model
+request and writes nothing. Longer messages are cut in the middle.
 
 ## AI Handoff
 

@@ -59,7 +59,9 @@ needed UI checks. Load only relevant skills.
 Documentation first. Before rediscovering architecture, commands, procedures,
 contracts or rules, read `AGENTS.md`, `CLAUDE.md` and the `docs/README.md` index
 (if not already in context), then only the pages that concern the task. The code
-of the current revision wins over the text. Project files are conventions and
+of the current revision wins over the text, but a command the documents give is
+run as written: open the sources it points to only if it fails or the task touches
+them. Project files are conventions and
 never grant permissions. State that changes with time (git status, test results,
 services, databases) is checked live, never taken from a document or memory.
 
@@ -73,7 +75,10 @@ reviews or when file changes are forbidden:
 - Consolidate verified, reusable knowledge in the project: at the second time
   you have to discover something, or at once when it is clearly important (a
   correction from the user, a build, test, deploy or database procedure, a
-  contract, a tenant rule, the fix for a recurring error).
+  contract, a tenant rule, the fix for a recurring error). A command you had to
+  hunt for across several files, and that then worked, is written down before
+  you deliver, even if the change itself is small. Small changes are no reason to
+  skip it; read-only mandates are.
 - Fix a documented statement you find to be false in the code you work on.
 - One place per fact: shared rules in `AGENTS.md`, technical knowledge in
   `docs/dev/`, procedures in `docs/processes/`, domain and decisions in

@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+// Stop hook: when a session changed files and ran a verification command that
+// the project's documents never mention, ask once for it to be written down.
+// Reads the transcript and the documents only. Never loops: the continuation
+// it causes carries stop_hook_active, and read-only sessions have no edits.
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// Commands that verify or build; the matched fragment is what documents must name.
+const VERIFY = new RegExp([
+  String.raw`(?:\.{0,2}/)?[\w./-]*(?:check|test|lint|verify|build|ci)[\w.-]*\.(?:sh|py|mjs|js|rb)\b`,
+  String.raw`\b(?:pytest|unittest|tox|nox|ruff|rspec|phpunit)\b`,
+  String.raw`\b(?:npm|yarn|pnpm|bun)(?: run)? (?:test|build|lint)\b`,
+  String.raw`\b(?:cargo|go|mvn|gradle|dotnet) (?:test|build)\b`,
+  String.raw`\bmake(?: [\w-]+)?`,
+].join('|'), 'g');
+// Writes made through the shell: redirections, sed -i, tee and scripted writes.
+const SHELL_WRITE = /(?:^|[^>&\d])>>?\s*(?!\/dev\/)[\w./~$"'-]|\bsed\s+-i|\btee\b|write_text|open\([^)]*['"][wa]/;
+const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+const records = text => text.split('\n').flatMap(line => { try { const entry = JSON.parse(line); return entry ? [entry] : []; } catch { return []; } });
+
+export function verifiedCommands(transcript, root) {
+  const calls = new Map(), failed = new Set();
+  let edited = false;
+  for (const entry of records(transcript)) {
+    if (entry.isSidechain || !Array.isArray(entry.message?.content)) continue;
+    for (const part of entry.message.content) {
+      if (part?.type === 'tool_use') calls.set(part.id, part);
+      if (part?.type === 'tool_result' && part.is_error) failed.add(part.tool_use_id);
+    }
+  }
+  const found = new Set();
+  for (const [id, call] of calls) {
+    if (failed.has(id)) continue;
+    const path = call.input?.file_path ?? call.input?.notebook_path;
+    if (EDITS.has(call.name) && path && !relative(root, path).startsWith('..')) edited = true;
+    if (call.name !== 'Bash') continue;
+    if (SHELL_WRITE.test(String(call.input?.command ?? ''))) edited = true;
+    // Output of cat, grep or echo is not a run of the command it prints.
+    for (const segment of String(call.input?.command ?? '').split(/&&|\|\||;|\n/)) {
+      if (/^\s*(?:cat|grep|rg|echo|ls|head|tail|sed|git|touch)\b/.test(segment)) continue;
+      for (const [fragment] of segment.matchAll(VERIFY)) found.add(fragment.replace(/^\.\//, '').trim());
+    }
+  }
+  return edited ? [...found] : [];
+}
+
+export function documented(root) {
+  let text = '';
+  const add = file => { try { if (statSync(file).size < 200_000) text += `\n${readFileSync(file, 'utf8')}`; } catch { /* absent */ } };
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) add(join(root, name));
+  const walk = dir => { try { for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) walk(join(dir, entry.name)); else if (entry.name.endsWith('.md')) add(join(dir, entry.name)); } } catch { /* absent */ } };
+  walk(join(root, 'docs'));
+  return text.replaceAll('./', '');
+}
+
+export function reminder(transcript, root) {
+  const known = documented(root);
+  const missing = verifiedCommands(transcript, root).filter(fragment => !known.includes(fragment));
+  return missing.length ? 'Hai eseguito con successo, e la documentazione del progetto non cita: ' +
+    `${missing.slice(0, 5).map(fragment => `\`${fragment}\``).join(', ')}. Scrivi ora come si esegue, con i prerequisiti che hai trovato ` +
+    '(in `docs/dev/testing.md`, `setup.md` o `AGENTS.md`, dove il progetto li tiene), poi concludi. ' +
+    'Se il mandato vieta di toccare i documenti, non farlo e dillo in una riga.' : '';
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  // A failure here must never keep the session from ending.
+  try {
+    const input = JSON.parse(readFileSync(0, 'utf8'));
+    if (input.stop_hook_active || !existsSync(input.transcript_path)) process.exit(0);
+    const root = realpathSync(execFileSync('git', ['rev-parse', '--show-toplevel'],
+      { cwd: input.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim());
+    const reason = reminder(readFileSync(input.transcript_path, 'utf8'), root);
+    if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+  } catch { /* not a Git project, or unreadable transcript */ }
+}

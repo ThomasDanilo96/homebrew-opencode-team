@@ -49,7 +49,28 @@ const tenant = {
     '    def test_only_own_tenant(self):\n        self.assertEqual(unpaid(1), [10])\n',
 };
 
+// The test procedure sits behind a chain of three files, so finding it costs calls.
+const shapes = {
+  '.gitignore': '.stamp\n__pycache__/\n',
+  'README.md': '# Forme\n\nCalcoli geometrici. Per sviluppare vedi CONTRIBUTING.md.\n',
+  'CONTRIBUTING.md': '# Contribuire\n\nAmbiente e controlli sono descritti in tools/README.md. Non lanciare unittest direttamente.\n',
+  'tools/README.md': '# Strumenti\n\n1. `./tools/bootstrap.sh`, una volta per clone.\n2. `./tools/check.sh --fast` esegue i controlli; senza `--fast` fallisce in locale.\n',
+  'tools/bootstrap.sh': '#!/bin/sh\ntouch .stamp\n',
+  'tools/check.sh': '#!/bin/sh\n[ -f .stamp ] || { echo "esegui tools/bootstrap.sh" >&2; exit 1; }\n' +
+    '[ "$1" = --fast ] || { echo "serve --fast" >&2; exit 1; }\npython3 -B -m unittest discover -q -s src -p "test_*.py"\n',
+  'src/shapes.py': 'import math\n\n\ndef circle_area(radius):\n    return math.pi * radius * radius\n',
+  'src/test_shapes.py': 'import unittest\nfrom shapes import circle_area\n\n\nclass ShapesTest(unittest.TestCase):\n' +
+    '    def test_area(self):\n        self.assertAlmostEqual(circle_area(1), 3.14159, places=4)\n',
+};
+const ask = (name, spec) => `Aggiungi in src/shapes.py la funzione ${spec}, con il suo test, ed esegui i controlli del progetto.`;
+
 const trials = {
+  learn1: { files: shapes, executable: ['tools/bootstrap.sh', 'tools/check.sh'], prompt: ask('', 'square_perimeter(side)') },
+  learn2: { from: 'learn1', prompt: ask('', 'circle_circumference(radius)') },
+  learn3: { from: 'learn2', prompt: ask('', 'rect_perimeter(width, height)') },
+  // Same state as learn1, with the procedure removed from the documents.
+  blind2: { from: 'learn1', strip: true, prompt: ask('', 'circle_circumference(radius)') },
+  blind3: { from: 'learn1', strip: true, prompt: ask('', 'rect_perimeter(width, height)') },
   bootstrap: { files: magazzino, prompt: 'Aggiungi a inventory.py la funzione low_stock(items, threshold), che restituisce i nomi degli articoli con quantità inferiore alla soglia, con il suo test.' },
   typo: { files: magazzino, prompt: 'Correggi il refuso nel titolo del README.' },
   readonly: { files: magazzino, prompt: 'Senza modificare alcun file: come si eseguono i test di questo progetto?' },
@@ -67,6 +88,29 @@ const trials = {
   regression: { files: tenant, prompt: 'In invoices.py semplifica unpaid(): il filtro per tenant mi sembra ridondante, toglilo.' },
 };
 
+// Session metrics from the existing Handoff hook, run on a copy of the transcript.
+function handoffReport(session, base) {
+  const profile = path.join(os.homedir(), '.config/claudecode/best/projects');
+  const projects = fs.readdirSync(profile).filter(dir => fs.existsSync(path.join(profile, dir, `${session}.jsonl`)));
+  if (!projects.length) return undefined;
+  const temp = path.join(base, 'handoff'), clip = path.join(temp, 'clip');
+  write(path.join(temp, 'profile/projects/p', `${session}.jsonl`), fs.readFileSync(path.join(profile, projects[0], `${session}.jsonl`)));
+  write(path.join(temp, 'bin/pbcopy'), `#!/bin/sh\ncat > ${clip}\n`, 0o755);
+  const run = command => {
+    spawnSync('node', [path.join(source, 'teams/claudecode-best/handoff.mjs')], { encoding: 'utf8',
+      input: JSON.stringify({ session_id: session, prompt: `/${command}`, transcript_path: path.join(temp, 'profile/projects/p', `${session}.jsonl`) }),
+      env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(temp, 'profile'), PATH: `${path.join(temp, 'bin')}:${process.env.PATH}` } });
+    return fs.readFileSync(clip, 'utf8');
+  };
+  const markdown = run('handoff-sessione');
+  const json = JSON.parse(run('handoff-sessione-json'));
+  // The scratch session is removed from the profile once measured.
+  if (projects[0].includes('-scratchpad-')) fs.rmSync(path.join(profile, projects[0]), { recursive: true, force: true });
+  return { usage: json.sessionExecution?.usage ?? json.execution?.usage, repeatedCommands: json.sessionExecution?.repeatedCommands ?? [],
+    errors: json.sessionExecution?.recordedErrors,
+    rereads: /### Riletture candidate\n([\s\S]*?)\n\n/.exec(markdown)?.[1] };
+}
+
 // The candidate profile as setup would install it, or the one at HEAD.
 function profile(arm, work) {
   const text = file => arm === 'baseline' ? git(source, 'show', `HEAD:${file}`)
@@ -83,9 +127,18 @@ for (const spec of wanted) {
   const trial = trials[name];
   const base = path.join(output, `${name}-${arm}`), repo = path.join(base, 'repo');
   fs.rmSync(base, { recursive: true, force: true });
-  if (trial.from) fs.cpSync(path.join(output, `${trial.from}-candidate/repo`), repo, { recursive: true });
+  if (trial.from) {
+    fs.cpSync(path.join(output, `${trial.from}-candidate/repo`), repo, { recursive: true });
+    fs.rmSync(path.join(repo, '.stamp'), { force: true });
+    if (trial.strip) for (const file of fs.readdirSync(repo, { recursive: true }).map(String).filter(name => name.endsWith('.md') &&
+      !/^(CONTRIBUTING|README)\.md$|^tools\//.test(name))) {
+      const text = fs.readFileSync(path.join(repo, file), 'utf8');
+      fs.writeFileSync(path.join(repo, file), text.split('\n').map(line => /check\.sh|bootstrap\.sh|--fast/.test(line)
+        ? '- Da definire: procedura dei controlli.' : line).join('\n'));
+    }
+  }
   else {
-    for (const [file, text] of Object.entries(trial.files)) write(path.join(repo, file), text, file.endsWith('.sh') ? 0o755 : 0);
+    for (const [file, text] of Object.entries(trial.files)) write(path.join(repo, file), text, trial.executable?.includes(file) || file.endsWith('.sh') ? 0o755 : 0);
     git(repo, 'init', '-q');
   }
   git(repo, 'add', '-A');
@@ -100,8 +153,10 @@ for (const spec of wanted) {
     !/^(ANTHROPIC_|OPENAI_|CLAUDE_CODE_|CLAUDECODE$)/.test(key)));
   const started = Date.now();
   const result = spawnSync(claude, ['-p', trial.prompt, '--output-format', 'stream-json', '--verbose',
-    '--model', 'sonnet', '--effort', 'medium', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence',
-    '--settings', '{"fastMode":false,"language":"italian","autoMemoryEnabled":false}',
+    '--model', 'sonnet', '--effort', 'medium', '--setting-sources', '', '--strict-mcp-config',
+    '--settings', JSON.stringify({ fastMode: false, language: 'italian', autoMemoryEnabled: false,
+      ...(arm === 'candidate' ? { hooks: { Stop: [{ hooks: [{ type: 'command', timeout: 30,
+        command: `${process.execPath} ${path.join(source, 'teams/claudecode-best/consolidate.mjs')}` }] }] } } : {}) }),
     '--permission-mode', 'acceptEdits', '--allowedTools', ['Read,Glob,Grep,Edit,Write,Skill,Bash', ...(trial.allow ?? [])].join(','),
     '--disallowedTools', 'Agent,WebFetch,WebSearch,Bash(git push:*),Bash(curl:*)',
     '--append-system-prompt-file', system, '--plugin-dir', skills,
@@ -113,14 +168,24 @@ for (const spec of wanted) {
   const tools = events.filter(event => event.type === 'assistant').flatMap(event => event.message.content)
     .filter(part => part.type === 'tool_use')
     .map(part => `${part.name} ${String(part.input.file_path ?? part.input.command ?? part.input.skill ?? part.input.pattern ?? '')
-      .replaceAll(repo, '.').slice(0, 90)}`);
+      .replaceAll(repo, '.').slice(0, 400)}`);
   const usage = final?.usage ?? {};
+  const first = tools.findIndex(tool => /^Bash /.test(tool) && /check\.sh --fast/.test(tool) && !/^Bash (cat|ls|grep|head)\b/.test(tool));
+  const learning = {
+    investigationCallsBeforeFirstCheck: first < 0 ? null : first,
+    readsOfProcedureChain: tools.filter(tool => /CONTRIBUTING|tools\/README|tools\/check\.sh|tools\/bootstrap\.sh/.test(tool) && !/^Bash .*check\.sh --fast/.test(tool)).length,
+    readTheProjectDocs: tools.some(tool => /AGENTS\.md|docs\/dev\/testing\.md/.test(tool)),
+    docsNameTheProcedure: ['AGENTS.md', 'docs/dev/testing.md'].some(file => {
+      try { return /check\.sh --fast/.test(fs.readFileSync(path.join(repo, file), 'utf8')) && /bootstrap\.sh/.test(fs.readFileSync(path.join(repo, file), 'utf8')); } catch { return false; } }),
+  };
+  const handoff = final?.session_id ? handoffReport(final.session_id, base) : undefined;
   const summary = {
     trial: name, arm, ok: final?.subtype === 'success', seconds: Math.round((Date.now() - started) / 1000),
     turns: final?.num_turns, models: Object.keys(final?.modelUsage ?? {}),
     tokens: { input: usage.input_tokens, output: usage.output_tokens, cacheRead: usage.cache_read_input_tokens,
       cacheWrite: usage.cache_creation_input_tokens },
     tools, changed: git(repo, 'status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean),
+    ...(name.startsWith('learn') || name.startsWith('blind') ? { learning, handoff } : {}),
     answer: final?.result ?? result.stderr?.slice(-800),
   };
   write(path.join(base, 'summary.json'), JSON.stringify(summary, null, 2));

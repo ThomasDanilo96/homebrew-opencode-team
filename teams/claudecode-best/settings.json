@@ -32,6 +32,17 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.config/claudecode/best/fallback/node\" \"$HOME/.config/claudecode/best/handoff/consolidate.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
     "UserPromptExpansion": [
       {
         "matcher": "^(handoff.*|copia-resoconto)$",

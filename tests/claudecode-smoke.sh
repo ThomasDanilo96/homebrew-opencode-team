@@ -64,6 +64,7 @@ check 'statusline' grep -q Sonnet <<<"$line"
 hook="$(echo '{"session_id":"00000000-smoke","prompt":"/handoff","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
   PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")")"
 check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$hook"
+check 'consolidation hook' jq -e '[.hooks.Stop[].hooks[].command | select(contains("claudecode/best/handoff/consolidate.mjs"))] | length == 1' "$profile/settings.json"
 check 'compaction hook' jq -e '[.hooks.SessionStart[].hooks[].command | select(contains("claudecode/best/handoff/compaction.mjs"))] | length == 1' "$profile/settings.json"
 "$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi
