@@ -43,9 +43,13 @@ it. Use it without waiting to be asked, when it brings a concrete benefit:
   complexity or risk justify it, and always after two reasoned attempts failed,
   before insisting on the same approach.
 - One independent read-only review per significant change, covering every risk
-  it involves (significant refactoring, security or tenant isolation, database
-  migrations, deploy or production), never one per category. A verified critical
-  or blocking finding allows one more check, limited to its fix; no review loops.
+  it involves, never one per category. A verified critical or blocking finding
+  allows one more check, limited to its fix; no review loops.
+
+Gate: before you push, deploy, run a migration or declare done a change that
+touches security or tenant isolation, database migrations, deploy or production,
+or a significant refactoring, that review must have been done, or Codex's
+unavailability stated. A user's "GO" or "procedi" does not replace it.
 
 Say "read-only" explicitly in the prompt, because the wrapper writes by default,
 and give only paths, constraints and acceptance checks. If Codex is unavailable

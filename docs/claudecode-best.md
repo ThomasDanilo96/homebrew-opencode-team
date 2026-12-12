@@ -158,7 +158,8 @@ instruction only (no hook or router). It hands over independent work in the
 background, asks for a read-only second opinion on complex debugging or
 architecture and after two failed reasoned attempts, and requests one read-only
 review per significant change, covering all the risks it involves (refactoring,
-security and tenant isolation, migrations, deploy). Claude verifies every Codex
+security and tenant isolation, migrations, deploy), as a gate before push, deploy,
+migration or completion; a user's "GO" does not replace it. Claude verifies every Codex
 conclusion and remains responsible. Limits found in the installed plugin:
 `codex-rescue` writes unless the prompt says read-only; it cannot call the native
 `/codex:review` commands, so Claude's own review is a read-only task; the plugin
