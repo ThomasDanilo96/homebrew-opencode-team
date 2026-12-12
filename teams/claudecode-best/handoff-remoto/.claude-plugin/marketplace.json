@@ -1,0 +1,5 @@
+{
+  "name": "best-handoff",
+  "owner": { "name": "ClaudeCode BEST" },
+  "plugins": [{ "name": "handoff-remoto", "source": "./", "description": "/handoff-remoto: the AI Handoff report as one copyable block, with no model request." }]
+}

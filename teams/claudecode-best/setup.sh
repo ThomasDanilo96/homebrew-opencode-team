@@ -203,6 +203,14 @@ setup() {
       echo "Note: Codex plugin $(jq -r .version <<<"$plugin") is installed; 1.0.6 is the qualified version."
   fi
 
+  # /handoff-remoto: the report as one block, answered by the plugin with no model request.
+  rm -rf "${profile:?}/handoff/remoto-plugin"
+  cp -R "$src/handoff-remoto" "$profile/handoff/remoto-plugin"
+  if ! native plugin list --json | jq -e 'any(.[]; .id == "handoff-remoto@best-handoff")' >/dev/null; then
+    native plugin marketplace add "$profile/handoff/remoto-plugin"
+    native plugin install --scope user handoff-remoto@best-handoff
+  fi
+
   cp "$root/VERSION" "$profile/.installed-version"
   if [[ -e $HOME/.local/bin/claudecode ]]; then
     echo "Note: $HOME/.local/bin/claudecode exists and may shadow the Homebrew command; remove it to receive updates."
@@ -267,6 +275,8 @@ uninstall() {
       ! owned "$name" || native mcp remove --scope user "$name" >/dev/null 2>&1 || true
     done
     native plugin uninstall --scope user codex@openai-codex >/dev/null 2>&1 || true
+    native plugin uninstall --scope user handoff-remoto@best-handoff >/dev/null 2>&1 || true
+    native plugin marketplace remove best-handoff >/dev/null 2>&1 || true
   fi
   if [[ -f $profile/settings.json ]]; then
     jq 'del(.statusLine) | if .hooks then
@@ -286,7 +296,7 @@ uninstall() {
   rm -f "$profile/CLAUDE.md" "$profile/.installed-CLAUDE.md" "$profile/.installed-mcp" \
     "$profile/agents/scout.md" "$profile/statusline.sh" "$profile/.installed-version" \
     "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/docdrift.mjs" "$profile/handoff/report.mjs"
-  rm -rf "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
+  rm -rf "${profile:?}/handoff/remoto-plugin" "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
   desktop disable
   echo "Removed ClaudeCode BEST components. Your logins and sessions remain in $profile."
 }

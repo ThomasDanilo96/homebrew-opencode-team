@@ -271,12 +271,13 @@ and without an extra restoring hook behaved the same, so the product adds none.
 current session and blocks the command, so no model request is made. The report
 goes to the clipboard and to `~/.config/claudecode/best/handoff/reports/`; add
 `mostra` to also print it. From Remote Control (iPhone) the clipboard is the
-Mac's and a blocked command's message is not shown: use `/handoff remoto`. The
-hook writes the same report, unchanged, in one fenced block to
-`reports/<session>.remoto.md` and passes only that path (hook context over about
-10 KB reaches the command as a 2 KB preview); the Haiku command reads the file
-and answers with it, so the iPhone shows one block with the native copy button.
-A model repeats the text, so it is not guaranteed byte for byte. Pending permission prompts are not recorded, Claude
+Mac's and a blocked command's message is not shown. There use `/handoff-remoto
+[sessione|incrementale] [json]`, served by the `handoff-remoto` plugin that setup
+installs from a local marketplace (`best-handoff`): it runs the same generator and
+answers with the report, unchanged, in one fenced block, display-only, so no model
+request is made (the iPhone side is not yet verified). `/handoff remoto` stays as
+an explicit fallback: the hook writes the block to `reports/<session>.remoto.md`
+and a Haiku request repeats it, which costs the whole session context in cache. Pending permission prompts are not recorded, Claude
 quota is the last status line reading, and Codex entries cover only jobs the
 plugin recorded for that session. Identical file reads with no edit in between
 are listed as candidates for redundant work.
