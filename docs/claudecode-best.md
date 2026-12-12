@@ -153,6 +153,19 @@ enforced router. `/codex:rescue`, `/codex:review`,
 `/codex:adversarial-review`, `/codex:status` and `/codex:result` work as in the
 official plugin. Do not enable its review gate.
 
+Claude treats Codex as an independent colleague, not an occasional inspector, by
+instruction only (no hook or router). It hands over independent work in the
+background, asks for a read-only second opinion on complex debugging or
+architecture and after two failed reasoned attempts, and requests one read-only
+review per significant change, covering all the risks it involves (refactoring,
+security and tenant isolation, migrations, deploy). Claude verifies every Codex
+conclusion and remains responsible. Limits found in the installed plugin:
+`codex-rescue` writes unless the prompt says read-only; it cannot call the native
+`/codex:review` commands, so Claude's own review is a read-only task; the plugin
+does not enforce exclusive files in parallel work; the job record does not state
+which model ran; an empty answer means Codex was unavailable, not "no findings".
+When Codex is unavailable, the missing mandatory review is reported, never passed.
+
 ## Skills and MCP
 
 | Component | Version | Used for | License |
@@ -222,8 +235,16 @@ When a session has changed files and ran, successfully, a verification command
 be written down, with its prerequisites. It reads only the transcript and the
 documents, makes no model request of its own, and cannot repeat: the
 continuation it causes is never blocked again. A session with no edits, a failed
-run, or a command already documented gets no reminder. The next session finds the
-procedure in the documents and is told to run it as written.
+run, or a command already documented gets no reminder. Only the turn that just
+ended counts, and a script that is not in the repository is ignored. The next
+session finds the procedure in the documents and is told to run it as written.
+
+`handoff/docdrift.mjs` is the deterministic counterpart: no model, read-only, it
+lists the repository paths that `AGENTS.md`, `CLAUDE.md` and `docs/` cite in
+backticks but that no longer exist. The `project-documentation` skill runs it
+before delivering a documentation change, and on the whole repository when the
+user asks for an audit. Paths whose first folder does not exist, and bare file
+names, are not checked.
 
 ## Compaction
 
@@ -242,7 +263,10 @@ and without an extra restoring hook behaved the same, so the product adds none.
 `/handoff-confirm` advances the checkpoint. A hook builds the report from the
 current session and blocks the command, so no model request is made. The report
 goes to the clipboard and to `~/.config/claudecode/best/handoff/reports/`; add
-`mostra` to also print it. Pending permission prompts are not recorded, Claude
+`mostra` to also print it. From Remote Control (iPhone) the clipboard is the
+Mac's and a blocked command's message is not shown: use `/handoff remoto`, where
+the hook hands the report to the command as context and a Haiku request repeats
+it as the answer. Pending permission prompts are not recorded, Claude
 quota is the last status line reading, and Codex entries cover only jobs the
 plugin recorded for that session. Identical file reads with no edit in between
 are listed as candidates for redundant work.

@@ -8,6 +8,10 @@
 - The profile instructions cover adaptive method, regression analysis,
   documentation bootstrap and knowledge consolidation.
 - Handoff lists identical file re-reads.
+- The Stop hook looks only at the turn that ended and ignores scripts outside the repository.
+- `/handoff remoto` returns the report as the answer, for Remote Control, where the Mac clipboard and blocked-command messages are out of reach.
+- The profile instructions make Codex an autonomous collaborator: one aggregated read-only review per significant change, delegation of independent work, a second opinion after two failed attempts, and an explicit report when Codex is unavailable.
+- `docdrift.mjs` lists documented repository paths that no longer exist, without a model.
 
 ## 0.3.17
 
