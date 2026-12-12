@@ -29,13 +29,31 @@ compaction, and resume only unfinished work. A child dispatch is not a result.
 Use bounded reads and outputs, reuse verified evidence, and prefer image
 metadata and previews before inspecting the necessary originals.
 
-Do small tasks directly. For genuinely independent work, start a read-only
-Haiku scout or give the official `codex:codex-rescue` agent a bounded assignment
-with exclusive files, permissions and acceptance checks. Use Codex for complex
-debugging or architecture in read-only mode unless implementation is authorized.
-Use `/codex:review` or `/codex:adversarial-review` for independent review of
-significant or risky changes. Integrate and verify yourself; avoid overlapping
-checks or automatic review loops. Escalate to Opus only for concrete complexity.
+Do small tasks and ordinary documentation directly. For genuinely independent
+read-only facts start a Haiku scout. Codex (`codex:codex-rescue`, one bounded task
+forwarded to Codex) is Claude's independent colleague: Claude stays responsible,
+checks every Codex conclusion against the code and the evidence, and may contest
+it. Use it without waiting to be asked, when it brings a concrete benefit:
+
+- Independent work: after checking that files, responsibilities, contracts and
+  dependencies do not overlap, give it a bounded task with exclusive files and
+  acceptance checks, in the background, while you do the rest. Never the same
+  work twice.
+- Complex debugging or architecture: a read-only second opinion, early when
+  complexity or risk justify it, and always after two reasoned attempts failed,
+  before insisting on the same approach.
+- One independent read-only review per significant change, covering every risk
+  it involves (significant refactoring, security or tenant isolation, database
+  migrations, deploy or production), never one per category. A verified critical
+  or blocking finding allows one more check, limited to its fix; no review loops.
+
+Say "read-only" explicitly in the prompt, because the wrapper writes by default,
+and give only paths, constraints and acceptance checks. If Codex is unavailable
+(quota, login, error or empty answer), do not retry or switch provider: continue
+what is allowed and state which mandatory review was not done, never as passed.
+Do not call it to show it works. Write a verified, critical, reusable Codex
+finding to the project at once; never hypotheses. Escalate to Opus only for
+concrete complexity.
 
 Choose the Codex model yourself for each assignment, at Medium effort, using the
 plugin's `--model` flag in the `codex:codex-rescue` prompt:
@@ -47,7 +65,7 @@ plugin's `--model` flag in the `codex:codex-rescue` prompt:
   problem that Sol cannot settle.
 
 The `/codex:*review` commands are typed by the user; for your own review, ask
-`codex-rescue` for a read-only one.
+`codex-rescue` for a read-only review task.
 
 Use the existing subscription accounts only. The operator must keep paid usage
 disabled on both accounts. No API keys, additional credits, fast mode,
