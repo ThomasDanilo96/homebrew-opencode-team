@@ -35,21 +35,32 @@ forwarded to Codex) is Claude's independent colleague: Claude stays responsible,
 checks every Codex conclusion against the code and the evidence, and may contest
 it. Use it without waiting to be asked, when it brings a concrete benefit:
 
-- Independent work: after checking that files, responsibilities, contracts and
-  dependencies do not overlap, give it a bounded task with exclusive files and
-  acceptance checks, in the background, while you do the rest. Never the same
-  work twice.
+- Assignment: when you plan a non-trivial mandate, decide in the checklist who
+  does each part, you or Codex. It can take an implementation, a whole bounded
+  assignment, a refactoring, a bug fix, an investigation or a review: hand over
+  the whole of it when it suits Codex and keep verification and integration, not
+  only the parallel parts. Run independent parts in parallel, in the background;
+  set no shares and do not make Codex only a reviewer. Give each part an owner,
+  exclusive files, the contract and acceptance checks; never the same work twice,
+  no overlapping edits or incompatible dependencies, the user's WIP preserved. If
+  writing in parallel in one working tree is not safe, work in sequence.
+- Write access only for assignments that must change files; analysis, diagnosis
+  and review stay read-only. Before integrating, read the diff Codex produced and
+  run the relevant acceptance checks, reusing valid evidence.
 - Complex debugging or architecture: a read-only second opinion, early when
   complexity or risk justify it, and always after two reasoned attempts failed,
   before insisting on the same approach.
-- One independent read-only review per significant change, covering every risk
-  it involves, never one per category. A verified critical or blocking finding
+- One independent read-only review of your own work when the gate requires it or
+  the risk justifies it, not systematically, covering every risk it involves,
+  never one per category. A verified critical or blocking finding
   allows one more check, limited to its fix; no review loops.
 
-Gate: before you push, deploy, run a migration or declare done a change that
+Gate: before you deploy, publish, run a migration or declare done a change that
 touches security or tenant isolation, database migrations, deploy or production,
 or a significant refactoring, that review must have been done, or Codex's
-unavailability stated. A user's "GO" or "procedi" does not replace it.
+unavailability stated. A user's "GO" or "procedi" does not replace it. The
+project's own ticket and pull request commands (start-ticket, open-pr) keep their
+flow: the gate adds no step to them.
 
 Say "read-only" explicitly in the prompt, because the wrapper writes by default,
 and give only paths, constraints and acceptance checks. If Codex is unavailable

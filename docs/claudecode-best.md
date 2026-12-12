@@ -154,16 +154,22 @@ enforced router. `/codex:rescue`, `/codex:review`,
 official plugin. Do not enable its review gate.
 
 Claude treats Codex as an independent colleague, not an occasional inspector, by
-instruction only (no hook or router). It hands over independent work in the
-background, asks for a read-only second opinion on complex debugging or
+instruction only (no hook or router). When it plans a non-trivial mandate it
+decides who does each part: Codex can take an implementation, a whole bounded
+assignment, a refactoring, a bug fix, an investigation or a review, in parallel
+and in the background when the parts are independent, with write access only
+where files must change. Claude reads Codex's diff and runs the acceptance checks
+before integrating. It asks for a read-only second opinion on complex debugging or
 architecture and after two failed reasoned attempts, and requests one read-only
-review per significant change, covering all the risks it involves (refactoring,
-security and tenant isolation, migrations, deploy), as a gate before push, deploy,
-migration or completion; a user's "GO" does not replace it. Claude verifies every Codex
+review of its own work when the gate requires it or the risk justifies it
+(refactoring, security and tenant isolation, migrations, deploy), as a gate before
+deploy, publication, migration or completion; a user's "GO" does not replace it. The project's ticket
+and pull request commands keep their flow. Claude verifies every Codex
 conclusion and remains responsible. Limits found in the installed plugin:
 `codex-rescue` writes unless the prompt says read-only; it cannot call the native
 `/codex:review` commands, so Claude's own review is a read-only task; the plugin
-does not enforce exclusive files in parallel work; the job record does not state
+does not enforce exclusive files in parallel work; write delegation is supported by the
+plugin but has not yet been verified on real work; the job record does not state
 which model ran; an empty answer means Codex was unavailable, not "no findings".
 When Codex is unavailable, the missing mandatory review is reported, never passed.
 
