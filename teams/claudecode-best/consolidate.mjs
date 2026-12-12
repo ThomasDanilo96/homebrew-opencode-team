@@ -14,7 +14,7 @@ export const VERIFY = new RegExp([
   String.raw`\b(?:pytest|unittest|tox|nox|ruff|rspec|phpunit)\b`,
   String.raw`\b(?:npm|yarn|pnpm|bun)(?: run)? (?:test|build|lint)\b`,
   String.raw`\b(?:cargo|go|mvn|gradle|dotnet) (?:test|build)\b`,
-  String.raw`\bmake(?: [\w-]+)?`,
+  String.raw`(?<=(?:^|[;&|(])\s*)make(?: [\w-]+)?`, // a command, not the word in a sentence
 ].join('|'), 'g');
 // Writes made through the shell: redirections, sed -i, tee and scripted writes.
 const SHELL_WRITE = /(?:^|[^>&\d])>>?\s*(?!\/dev\/)[\w./~$"'-]|\bsed\s+-i|\btee\b|write_text|open\([^)]*['"][wa]/;
@@ -22,10 +22,16 @@ const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 const records = text => text.split('\n').flatMap(line => { try { const entry = JSON.parse(line); return entry ? [entry] : []; } catch { return []; } });
 
+// Only the turn that just ended counts: edits and runs of earlier prompts were
+// already answered, and must not raise the same reminder again.
+const isPrompt = entry => entry.type === 'user' && !entry.isSidechain && !entry.isMeta && (typeof entry.message?.content === 'string' ||
+  (Array.isArray(entry.message?.content) && entry.message.content.some(part => part?.type === 'text')));
+
 export function verifiedCommands(transcript, root) {
   const calls = new Map(), failed = new Set();
   let edited = false;
-  for (const entry of records(transcript)) {
+  const all = records(transcript);
+  for (const entry of all.slice(all.findLastIndex(isPrompt) + 1)) {
     if (entry.isSidechain || !Array.isArray(entry.message?.content)) continue;
     for (const part of entry.message.content) {
       if (part?.type === 'tool_use') calls.set(part.id, part);
@@ -42,7 +48,12 @@ export function verifiedCommands(transcript, root) {
     // Output of cat, grep or echo is not a run of the command it prints.
     for (const segment of String(call.input?.command ?? '').split(/&&|\|\||;|\n/)) {
       if (/^\s*(?:cat|grep|rg|echo|ls|head|tail|sed|git|touch)\b/.test(segment)) continue;
-      for (const [fragment] of segment.matchAll(VERIFY)) found.add(fragment.replace(/^\.\//, '').trim());
+      for (const [fragment] of segment.matchAll(VERIFY)) {
+        const name = fragment.replace(/^\.\//, '').trim();
+        // A script that is not in this repository (a fixture, another project) is not its procedure.
+        if (/\.\w+$/.test(name) && !existsSync(join(root, name))) continue;
+        found.add(name);
+      }
     }
   }
   return edited ? [...found] : [];

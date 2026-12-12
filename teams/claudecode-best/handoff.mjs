@@ -361,7 +361,7 @@ function appendix(more) {
   ].join('\n');
 }
 
-export async function handoff({ session_id: sessionID, transcript_path: transcript }, name, show) {
+export async function handoff({ session_id: sessionID, transcript_path: transcript }, name, show, remote = false) {
   if (!/^[\w-]{8,64}$/.test(sessionID ?? '') || basename(transcript ?? '') !== `${sessionID}.jsonl` ||
       !resolve(transcript).startsWith(join(profile, 'projects') + sep)) {
     return 'AI Handoff: sessione corrente non identificabile nel profilo BEST.';
@@ -394,10 +394,11 @@ export async function handoff({ session_id: sessionID, transcript_path: transcri
   const copied = spawnSync('pbcopy', { input: output, env: { ...process.env, LC_CTYPE: 'UTF-8' } }).status === 0;
   return [
     `AI Handoff pronto (${report.scope}, ${def.json ? 'JSON' : 'Markdown'}, ${output.length} caratteri), senza inferenza.`,
-    copied ? 'Copiato negli appunti del Mac.' : 'Appunti non disponibili.',
+    remote ? 'Richiesta remota: gli appunti sono quelli del Mac, il resoconto è qui sotto.' :
+      copied ? 'Copiato negli appunti del Mac.' : 'Appunti non disponibili.',
     `File: ${file}`,
     `Dopo averlo incollato, esegui /${confirm} per avanzare il checkpoint.`,
-    ...(show ? ['', output] : []),
+    ...(show || remote ? ['', output] : []),
   ].join('\n');
 }
 
@@ -410,8 +411,9 @@ disable-model-invocation: true
 model: haiku
 ---
 
-L'hook AI Handoff non ha intercettato il comando. Non usare strumenti e non
-generare un resoconto: rispondi soltanto "AI Handoff non disponibile".
+Non usare strumenti e non generare un resoconto tuo. Se nel contesto c'è un
+messaggio che inizia con "AI Handoff", riportalo integralmente, parola per
+parola, senza commenti. Altrimenti rispondi soltanto "AI Handoff non disponibile".
 `);
   }
 }
@@ -427,12 +429,16 @@ else {
   if (commands.has(name) || name === confirm) {
     let reason;
     try {
-      reason = rest && rest !== 'mostra' ? 'AI Handoff accetta solo l’argomento facoltativo "mostra".' :
-        await handoff(input, name, rest === 'mostra');
+      reason = rest && !['mostra', 'remoto'].includes(rest) ? 'AI Handoff accetta solo l’argomento facoltativo "mostra" o "remoto".' :
+        await handoff(input, name, rest === 'mostra', rest === 'remoto');
     } catch {
       // Never echo errors: they can carry transcript content.
       reason = 'AI Handoff non disponibile; checkpoint invariato.';
     }
-    process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+    // Remote Control does not show a blocked command's message: with "remoto" the text goes to
+    // the command as context and the (Haiku) command repeats it as an ordinary answer.
+    process.stdout.write(JSON.stringify(rest === 'remoto' ?
+      { hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: reason } } :
+      { decision: 'block', reason }));
   }
 }

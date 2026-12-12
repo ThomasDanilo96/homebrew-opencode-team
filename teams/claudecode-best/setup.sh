@@ -181,7 +181,7 @@ setup() {
   cp "$src/CLAUDE.md" "$profile/.installed-CLAUDE.md"
   cp "$src/agents/scout.md" "$profile/agents/scout.md"
   cp "$src/statusline.sh" "$profile/statusline.sh"
-  cp "$src/handoff.mjs" "$src/consolidate.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
+  cp "$src/handoff.mjs" "$src/consolidate.mjs" "$src/docdrift.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
   CLAUDE_CONFIG_DIR="$profile" node "$profile/handoff/handoff.mjs" --install-commands
   merge_codex
   merge_settings
@@ -281,11 +281,11 @@ uninstall() {
   keep_instructions
   # Only the command files that handoff.mjs generated.
   for name in "$profile"/commands/*.md; do
-    ! grep -qs "L'hook AI Handoff non ha intercettato" "$name" || rm -f "$name"
+    ! grep -qs 'AI Handoff non disponibile' "$name" || rm -f "$name"
   done
   rm -f "$profile/CLAUDE.md" "$profile/.installed-CLAUDE.md" "$profile/.installed-mcp" \
     "$profile/agents/scout.md" "$profile/statusline.sh" "$profile/.installed-version" \
-    "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/report.mjs"
+    "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/docdrift.mjs" "$profile/handoff/report.mjs"
   rm -rf "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
   desktop disable
   echo "Removed ClaudeCode BEST components. Your logins and sessions remain in $profile."

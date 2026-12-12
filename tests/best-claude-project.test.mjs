@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { reminder } from '../teams/claudecode-best/consolidate.mjs';
+import { drift } from '../teams/claudecode-best/docdrift.mjs';
 import { closure, rereads } from '../teams/claudecode-best/handoff.mjs';
 import { prepare, sanitize } from '../teams/claudecode-best/project.mjs';
 
@@ -187,7 +188,7 @@ test('closure reports edits left unverified and verification repeated without ed
 });
 
 test('the Stop reminder fires only for edited sessions with an undocumented verified command', () => {
-  const dir = repository('stop', { 'AGENTS.md': 'Test: `tools/other.sh`' });
+  const dir = repository('stop', { 'AGENTS.md': 'Test: `tools/other.sh`', 'tools/check.sh': '#!/bin/sh' });
   const use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
   const fail = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'x' }] } });
   const edit = use('e', 'Edit', { file_path: path.join(dir, 'a.py') });
@@ -200,9 +201,21 @@ test('the Stop reminder fires only for edited sessions with an undocumented veri
   assert.equal(reminder([edit, run('b', 'cat tools/check.sh && git log')].join('\n'), dir), '', 'only printed');
   assert.equal(reminder([edit, run('b', './tools/other.sh')].join('\n'), dir), '', 'already documented');
   assert.equal(reminder([edit, run('b', 'python3 -B -m unittest -q')].join('\n'), dir).includes('unittest'), true);
+  assert.equal(reminder([edit, run('b', "python3 - <<'EOF'\ns.replace('x', '- rules that make Codex a colleague')\nEOF")].join('\n'), dir), '', 'the word make in prose');
+  assert.match(reminder([edit, run('b', 'cd app && make test')].join('\n'), dir), /make test/, 'make as a command');
+  const prompt = JSON.stringify({ type: 'user', message: { content: 'domanda successiva' } });
+  assert.equal(reminder([edit, run('b', './tools/check.sh --fast'), prompt].join('\n'), dir), '', 'an earlier turn is not repeated');
+  assert.match(reminder([prompt, edit, run('b', './tools/check.sh --fast')].join('\n'), dir), /check\.sh/, 'the current turn counts');
+  assert.equal(reminder([edit, run('b', 'python3 other/test_report.py')].join('\n'), dir), '', 'a script outside the repository');
   const hook = spawnSync(process.execPath, [path.join(root, 'teams/claudecode-best/consolidate.mjs')],
     { input: JSON.stringify({ stop_hook_active: true, transcript_path: '/x', cwd: dir }), encoding: 'utf8' });
   assert.equal(hook.stdout, '', 'the continuation is never blocked again');
+});
+
+test('the drift check lists only repository paths the documents cite and no longer exist', () => {
+  const dir = repository('drift', { 'src/a.py': 'x', 'AGENTS.md': 'Vedi `src/a.py`, `src/gone.py`, `openai/gpt` e `/etc/passwd`.',
+    'docs/README.md': 'Vedi `src/a.py:12` e `docs/dev/` e `.venv/bin/python`.' });
+  assert.deepEqual(drift(dir), ['AGENTS.md: src/gone.py', 'docs/README.md: docs/dev/']);
 });
 
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));

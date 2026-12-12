@@ -28,8 +28,13 @@ change.
    add only what is missing from the structure below.
 2. **Update**: the change you just made alters something documented, or that
    should be. Edit only the affected sections. Fix stale text you meet that
-   concerns this work; do not audit the rest.
-3. **Nothing**: internal refactor, typo, small fix with no documentable effect.
+   concerns this work; do not audit the rest. Before delivering, run
+   `node "$CLAUDE_CONFIG_DIR/handoff/docdrift.mjs"` (no model, read-only): it
+   lists repository paths the documents cite that no longer exist. Fix those
+   that concern your change and name the others in one line.
+3. **Audit**, only when the user asks for it: run the drift check below on the
+   whole repository and fix every path it lists, in the page that cites it.
+4. **Nothing**: internal refactor, typo, small fix with no documentable effect.
    Write nothing and say nothing more about it.
 
 ## Initialize

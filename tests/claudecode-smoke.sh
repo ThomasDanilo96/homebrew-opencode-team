@@ -37,7 +37,7 @@ for skill in frontend-design impeccable design-taste-frontend redesign-existing-
   verification-loop security-review project-documentation documentation-lookup; do
   check "skill $skill" test -f "$profile/skills/$skill/SKILL.md"
 done
-check 'eight handoff commands' test "$(grep -l 'L.hook AI Handoff' "$profile"/commands/*.md | wc -l | tr -d ' ')" = 8
+check 'eight handoff commands' test "$(grep -l 'AI Handoff non disponibile' "$profile"/commands/*.md | wc -l | tr -d ' ')" = 8
 claude() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" "$@"; }
 # A real MCP handshake with each registered server.
 handshake() {
@@ -61,9 +61,10 @@ check 'codex plugin 1.0.6' jq -e 'any(.[]; .id == "codex@openai-codex" and .vers
 check 'codex runs' env PATH="$profile/bin:$HOME/.local/bin:$PATH" codex --version
 line="$(echo '{"session_id":"s","model":{"display_name":"Sonnet"},"effort":{"level":"medium"},"cwd":"/tmp"}' | bash "$profile/statusline.sh")"
 check 'statusline' grep -q Sonnet <<<"$line"
-hook="$(echo '{"session_id":"00000000-smoke","prompt":"/handoff","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
-  PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")")"
-check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$hook"
+handoff() { echo '{"session_id":"00000000-smoke","prompt":"/handoff '"$1"'","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
+  PATH=/usr/bin:/bin bash -c "$(jq -r '.hooks.UserPromptExpansion[-1].hooks[0].command' "$profile/settings.json")"; }
+check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$(handoff '')"
+check 'handoff hook, remoto' jq -e '(.decision // "none") == "none" and (.hookSpecificOutput.additionalContext | startswith("AI Handoff"))' <<<"$(handoff remoto)"
 check 'consolidation hook' jq -e '[.hooks.Stop[].hooks[].command | select(contains("claudecode/best/handoff/consolidate.mjs"))] | length == 1' "$profile/settings.json"
 "$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi

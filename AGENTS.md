@@ -8,7 +8,8 @@ Indice della documentazione: [docs/README.md](docs/README.md).
 
 - `bash tests/guardrail/runner.sh`: suite locale isolata (macOS). I test non si
   eseguono direttamente: vedi [tests/README.md](tests/README.md).
-- `bash tests/guardrail/runner.sh claudecode`: solo ClaudeCode BEST.
+- `bash tests/guardrail/runner.sh claudecode`: solo ClaudeCode BEST (esegue `tests/best-claude-project.test.mjs`, con loader, hook `consolidate` e controllo `docdrift`, e `tests/best-claude-handoff.test.mjs`).
+- `node teams/claudecode-best/docdrift.mjs [radice]`: percorsi citati nei documenti che non esistono più (sola lettura).
 - `node tests/claudecode-native.mjs`: binario Claude Code reale con API simulata.
 - `bash tests/claudecode-smoke.sh`: installazione in una HOME temporanea (rete).
 - `node tests/claudecode-trials.mjs`: prove con modello reale, **consumano quota**.
