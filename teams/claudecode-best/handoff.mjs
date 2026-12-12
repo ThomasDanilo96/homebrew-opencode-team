@@ -392,13 +392,20 @@ export async function handoff({ session_id: sessionID, transcript_path: transcri
   save(file, output);
   save(stateFile, JSON.stringify({ ...state, pending: checkpoint }));
   const copied = spawnSync('pbcopy', { input: output, env: { ...process.env, LC_CTYPE: 'UTF-8' } }).status === 0;
+  if (remote) {
+    // Hook context over ~10 KB reaches the command as a 2 KB preview, so only the path travels.
+    // The file is the report itself in one fenced block, longer than any fence inside it.
+    const fence = '`'.repeat(Math.max(3, ...[...output.matchAll(/`+/g)].map(run => run[0].length + 1)));
+    const block = join(home, 'reports', `${sessionID}.remoto.md`);
+    save(block, `${fence}text\n${output}\n${fence}\n`);
+    return `AI Handoff remoto: file ${block}`;
+  }
   return [
     `AI Handoff pronto (${report.scope}, ${def.json ? 'JSON' : 'Markdown'}, ${output.length} caratteri), senza inferenza.`,
-    remote ? 'Richiesta remota: gli appunti sono quelli del Mac, il resoconto è qui sotto.' :
-      copied ? 'Copiato negli appunti del Mac.' : 'Appunti non disponibili.',
+    copied ? 'Copiato negli appunti del Mac.' : 'Appunti non disponibili.',
     `File: ${file}`,
     `Dopo averlo incollato, esegui /${confirm} per avanzare il checkpoint.`,
-    ...(show || remote ? ['', output] : []),
+    ...(show ? ['', output] : []),
   ].join('\n');
 }
 
@@ -409,11 +416,15 @@ function installCommands() {
 description: ${JSON.stringify(title)}
 disable-model-invocation: true
 model: haiku
+allowed-tools: Read(/${home}/reports/*)
 ---
 
-Non usare strumenti e non generare un resoconto tuo. Se nel contesto c'è un
-messaggio che inizia con "AI Handoff", riportalo integralmente, parola per
-parola, senza commenti. Altrimenti rispondi soltanto "AI Handoff non disponibile".
+Non generare un resoconto tuo. Se nel contesto c'è un messaggio che inizia con
+"AI Handoff remoto: file ", leggi quel file con Read, senza altri strumenti, e
+rispondi soltanto con il suo contenuto esatto, senza i numeri di riga: è già un
+unico blocco di codice, senza testo prima o dopo. Se invece c'è un messaggio che
+inizia con "AI Handoff", riportalo integralmente, parola per parola, senza
+commenti. Altrimenti rispondi soltanto "AI Handoff non disponibile".
 `);
   }
 }
