@@ -684,25 +684,20 @@ export async function buildHandoff(client, sessionID, requested, { profile, chec
       facts.set(`mandate:${row.ref.message}`, row);
     }
   }
-  const conclusionTurns = new Set();
-  let assistantSeen = false;
   let ended = !activeMap[session] && (parent.session.time?.busy ?? 0) <= (parent.session.time?.idle ?? 0);
   for (const message of parent.messages) {
     if (message.type === 'idle' || message.type === 'user') {
-      assistantSeen = false;
       ended = message.type === 'user' || message.outcome === 'succeeded';
       continue;
     }
-    if (message.type !== 'assistant' || assistantSeen) continue;
-    assistantSeen = true;
+    if (message.type !== 'assistant') continue;
     if (!ended || message.finish !== 'stop' || !message.time?.completed || message.error ||
         message.content.some((part) => part.type === 'tool' && ['running', 'pending'].includes(part.state?.status))) continue;
     const turn = timeline.rows.findLast((row) => row.at <= message.time.created);
     const mandate = turn?.kind === 'mandato' ? turn.ref : turn?.data.mandate;
     const text = assistantText(message);
-    if (!turn || !text.trim() || canceled.has(mandate?.message) || conclusionTurns.has(turn.ref.message) ||
+    if (!turn || !text.trim() || canceled.has(mandate?.message) ||
         (scope === 'latest' && (!goal || mandate?.message !== goal.id))) continue;
-    conclusionTurns.add(turn.ref.message);
     facts.set(`conclusion:${message.id}`, {
       confidence: 'REPORTED', kind: 'risposta conclusiva', ref: { session, message: message.id },
       at: message.time.completed, turn: turn.ref, mandate: mandate ?? null,
@@ -758,11 +753,14 @@ export async function buildHandoff(client, sessionID, requested, { profile, chec
   const conclusionBudget = 96000;
   let remainingConclusion = conclusionBudget;
   const conclusions = [], conclusionKeys = [];
-  const omittedConclusions = [];
+  const omittedConclusions = [], answeredTurns = new Set();
   const conclusionOrder = (row) => row.turn.message === goal?.id ? 0 : row.mandate?.message === goal?.id ? 1 : 2;
   for (const [key, hash, row] of changed.filter(([, , fact]) => fact.kind === 'risposta conclusiva')
     .sort(([, , a], [, , b]) => conclusionOrder(a) - conclusionOrder(b))) {
     const total = row.data.markdown.length;
+    // Newest first: an earlier final answer of the same turn stays, marked as superseded.
+    const superseded = answeredTurns.has(row.turn.message);
+    answeredTurns.add(row.turn.message);
     if (!remainingConclusion) {
       omittedConclusions.push({ ref: row.ref, omittedCharacters: total });
       continue;
@@ -770,7 +768,7 @@ export async function buildHandoff(client, sessionID, requested, { profile, chec
     const boundary = total > remainingConclusion ? row.data.markdown.lastIndexOf('\n', remainingConclusion - 1) + 1 : total;
     const length = Math.min(total, boundary || remainingConclusion);
     const markdown = row.data.markdown.slice(0, length);
-    conclusions.push({ ...row, historical: conclusionOrder(row) === 2,
+    conclusions.push({ ...row, historical: conclusionOrder(row) === 2, ...(superseded ? { superseded: true } : {}),
       data: { ...row.data, markdown, omittedCharacters: total - length } });
     conclusionKeys.push([key, hash]);
     remainingConclusion -= length;
@@ -931,6 +929,7 @@ export async function buildHandoff(client, sessionID, requested, { profile, chec
     conclusions,
     omittedConclusions,
     currentMandate: timeline.current ?? null,
+    mandateContent: proseLines(goal?.text).slice(0, 40).map((line) => clean(line, 240)).filter(Boolean),
     originalMandate: first ? { ref: { session, message: first.id },
       text: clean(proseLines(first.text)[0]?.replace(/^#+\s*/, ''), 230) } : null,
     lastControl: timeline.lastControl ?? null,
@@ -1024,7 +1023,7 @@ export function renderMarkdown(report) {
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
     }
     return [
-      `**REPORTED** · ${row.historical ? 'Risposta storica' :
+      `**REPORTED** · ${row.superseded ? 'Risposta precedente nello stesso turno (superata da una successiva)' : row.historical ? 'Risposta storica' :
         row.turn.message === report.currentMandate?.ref.message ? 'Risposta al mandato' : 'Risposta al seguito'} · ${date(row.at)} · ${refText(row.ref)}`,
       '',
       markdown,
@@ -1050,6 +1049,9 @@ export function renderMarkdown(report) {
     ] : []),
     ...(report.currentMandate && !includes(report.mandates, report.currentMandate) ? [formatRow(report.currentMandate)] : []),
     ...outline, '',
+    ...(report.mandateContent?.length && (report.scope !== 'incremental' || includes(report.mandates, report.currentMandate)) ? [
+      '## Contenuto del mandato corrente (righe in prosa, limitate; i blocchi di codice sono esclusi)',
+      ...report.mandateContent.map((line) => `> ${line}`), ''] : []),
     ...section('Risultato conclusivo del coordinatore', [
       ...conclusions,
       ...report.omittedConclusions.map(({ ref, omittedCharacters }) =>

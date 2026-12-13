@@ -96,7 +96,7 @@ function fixture({ fromChild = false, failCopy = false, checkpoints = {}, confir
   let layer;
   const copies = [], toasts = [], calls = [];
   const updates = { active: true, exit: null, failCopy, treeStatus: 'modified', go: false, background: false,
-    repeatTodo: false, partialHistory: false, conclusion: null };
+    repeatTodo: false, partialHistory: false, conclusion: null, note: false };
   const record = (id, created, message) => ({ id, time: { created, completed: created }, ...message });
   const current = record('current', 10, { type: 'user', text: 'Correggi la verifica locale.\npassword: hidden-multiline' });
   const old = record('old', 1, { type: 'user', text: 'Incarico precedente da inventariare.' });
@@ -139,6 +139,10 @@ function fixture({ fromChild = false, failCopy = false, checkpoints = {}, confir
             record('follow-up', 26, { type: 'assistant', agent: 'build', finish: 'stop', content: [text('Verifica successiva: nessuna modifica.')] }),
             approved,
             record('final-idle', 22, { type: 'idle', outcome: 'succeeded' }),
+            ...(updates.note ? [
+              record('note', 21.8, { type: 'assistant', agent: 'build', finish: 'stop', content: [text('Nota successiva: solo documentazione.')] }),
+              record('note-step', 21.5, { type: 'assistant', agent: 'build', finish: 'tool-calls', content: [text('Aggiorno la nota.')] }),
+            ] : []),
             record('book', 21, { type: 'assistant', agent: 'build', finish: 'stop',
               content: [text(updates.conclusion), { type: 'reasoning', text: 'PRIVATE_REASONING' }] }),
             record('draft', 20, { type: 'assistant', agent: 'build', finish: 'tool-calls',
@@ -443,6 +447,23 @@ test('a shorter native history explains a lower session count without presenting
   assert.ok(after.sessionExecution.usage.reduce((total, row) => total + row.steps, 0) <
     before.execution.usage.reduce((total, row) => total + row.steps, 0));
   assert.match(renderMarkdown(after), /non totali assoluti/);
+});
+
+test('an earlier final answer of the same turn survives a later short note, marked as superseded, with the mandate content', async () => {
+  const { commands, updates, copies } = fixture();
+  updates.conclusion = '# Esito\n\n| Misura | Valore |\n|---|---|\n| CPU | 0,06 s |\n\nSHA 867e5a9815ed2a07a6d5d14b7975db7623c28726';
+  updates.note = true;
+  await commands['handoff-json'].run();
+  const report = JSON.parse(copies[0]);
+  const turn = report.conclusions.filter(({ ref }) => ['note', 'book'].includes(ref.message));
+  assert.deepEqual(turn.map(({ ref }) => ref.message), ['note', 'book']);
+  assert.ok(!turn[0].superseded && turn[1].superseded);
+  assert.ok(turn[1].data.markdown.includes('| CPU | 0,06 s |') && turn[1].data.markdown.includes('867e5a9815ed2a07a6d5d14b7975db7623c28726'));
+  assert.match(report.mandateContent[0], /^Correggi la verifica locale\.$/);
+  assert.doesNotMatch(copies[0], /hidden-multiline/);
+  const text = renderMarkdown(report);
+  assert.match(text, /Risposta precedente nello stesso turno \(superata da una successiva\)/);
+  assert.match(text, /> Correggi la verifica locale\./);
 });
 
 test('the concluded coordinator result survives approval, preserving Markdown, redacting secrets and not repeating in the delta', async () => {
