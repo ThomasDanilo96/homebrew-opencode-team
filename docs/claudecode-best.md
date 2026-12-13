@@ -37,8 +37,8 @@ credentials and sessions. ClaudeCode BEST has no quota governor.
   sign-ins are accepted but were not tested. API keys are not supported.
 - Network access during setup.
 
-Which models and how much usage you get depend on your plans. Opus, GPT-6.2 Sol,
-GPT-6 Luna and GPT-6.2 Astra may not all be available to you.
+Which models and how much usage you get depend on your plans. Opus, GPT-6.3 Astra,
+GPT-6.2 Sol and GPT-6 Luna may not all be available to you.
 
 ## Install
 
@@ -54,7 +54,7 @@ any time. It installs, only when missing:
 
 - Claude Code 2.1.341 with Anthropic's native installer (`~/.local/bin/claude`).
   An older native install is refused: run `~/.local/bin/claude update`.
-- Codex CLI 0.176.0 inside the profile, unless a recent `codex` is on `PATH`.
+- Codex CLI 0.177.4 inside the profile, unless a recent `codex` is on `PATH`.
 - Serena 1.7.0, the Playwright Chromium browser, the skills and the Codex plugin
   1.0.6.
 
@@ -142,9 +142,19 @@ from iPhone are not verified.
 | Coordinator | Claude Sonnet, Medium effort |
 | Read-only scout | Claude Haiku |
 | Escalation | Claude Opus, on concrete complexity |
-| Bounded implementation | GPT-6 Luna |
-| Debugging, review, security (default) | GPT-6.2 Sol |
-| Exceptional escalation | GPT-6.2 Astra |
+| Delegated implementation, refactoring, bug fixes | GPT-6.3 Astra, Medium |
+| Complex debugging, architecture, security, critical reviews | GPT-6.3 Astra, High |
+| Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
+| Small bounded assignments | GPT-6 Luna, Medium |
+
+Claude is always the coordinator, architect, main developer and final owner; Codex
+is the preferred complementary colleague. The profile `CLAUDE.md` also asks Claude
+to read the latest Codex quota snapshot (the `rate_limits` of the newest Codex
+session record) and its own (the status line snapshot) when planning, and to
+collaborate more or less often by weekly use (0-50%, 50-75%, 75-90%, over 90%),
+aiming at about 90% with a flexible reserve. The snapshot changes only when Codex
+runs and belongs to the whole account, so an old or missing one is reported and
+the normal collaboration continues. This is an instruction, not a router.
 
 The Codex plugin has one default model, set in the profile's
 `codex/config.toml`; change it there if your plan lacks it. The profile
@@ -188,7 +198,7 @@ When Codex is unavailable, the missing mandatory review is reported, never passe
 | `impeccable` | skill-v4.13.7 | audit, accessibility, polish | Apache-2.0 |
 | `tdd-workflow`, `verification-loop`, `security-review` | ECC `b92f181` | engineering checks | MIT |
 | Codex plugin | `openai/codex-plugin-cc` 1.0.6 | Codex delegation | Apache-2.0 |
-| Codex CLI | 0.176.0 or later | Codex runtime | Apache-2.0 |
+| Codex CLI | 0.177.4 or later | Codex runtime | Apache-2.0 |
 
 Third-party components are not copied into this repository: `setup` downloads
 them from their publishers at the versions above, with their license files where

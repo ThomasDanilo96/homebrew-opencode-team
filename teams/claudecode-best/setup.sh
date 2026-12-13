@@ -13,7 +13,7 @@ begin='# >>> claudecode best desktop >>>'
 end='# <<< claudecode best desktop <<<'
 
 claude_version=2.1.341
-codex_version=0.176.0
+codex_version=0.177.4
 serena_version=1.7.0
 playwright_mcp=0.0.83
 playwright=1.64.0-alpha-1790635538000

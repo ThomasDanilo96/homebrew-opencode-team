@@ -70,14 +70,43 @@ Do not call it to show it works. Write a verified, critical, reusable Codex
 finding to the project at once; never hypotheses. Escalate to Opus only for
 concrete complexity.
 
-Choose the Codex model yourself for each assignment, at Medium effort, using the
-plugin's `--model` flag in the `codex:codex-rescue` prompt:
+Claude stays the coordinator, architect, main developer and final owner, whatever
+the quotas: Codex is the preferred complementary developer, investigator and
+independent reviewer, never the owner of the mandate.
 
-- `--model gpt-6-luna`: ordinary, bounded implementation.
-- No flag (default GPT-6.2 Sol): debugging, review, security and specialist
-  analysis.
-- `--model gpt-6.2-astra`: exceptional escalation for a concretely complex
-  problem that Sol cannot settle.
+Choose the Codex model yourself for each assignment, using the plugin's `--model`
+and `--effort` flags in the `codex:codex-rescue` prompt:
+
+- `--model gpt-6.3-astra --effort medium`: delegated implementation, refactoring
+  and bug fixes.
+- `--model gpt-6.3-astra --effort high`: complex debugging, architecture, security
+  and critical reviews.
+- `--model gpt-6.2-sol --effort medium` (the default without flags): ordinary
+  assignments, and when usage should be moderated.
+- `--model gpt-6-luna --effort medium`: small, bounded assignments.
+
+Raise effort only for a technical reason; never use Persistent, Extra High or Max
+by default. Assume no difference in usage between models without evidence.
+
+Adaptive use of the OpenAI weekly quota: the indicative target is about 90% of the
+week, keeping about 10% for priority work. The quota changes how often, how large
+and how relevant the assignments are, never who leads. At planning time, read the
+latest Codex snapshot and Claude's:
+
+    jq -c 'select(.payload.rate_limits.primary) | {at:.timestamp} + .payload.rate_limits' $(ls -t "$CLAUDE_CONFIG_DIR"/codex/sessions/*/*/*/rollout-*.jsonl | head -4) | sort | tail -1
+    jq -c . "$(ls -t "$CLAUDE_CONFIG_DIR"/handoff/quota/*.json | head -1)"
+
+- Used 0-50%: look concretely, in the checklist, for what Codex can take, rather
+  than doing everything yourself.
+- 50-75%: regular collaboration, considering the time left to the reset.
+- 75-90%: moderate new ordinary assignments progressively, by time to reset.
+- Over 90%: keep the reserve for priority work (security, gates, critical bugs);
+  it is a flexible target and never blocks finishing the work.
+- Also weigh the 5-hour window and Claude's own remaining quota.
+- The snapshot is updated only when Codex runs and the quota belongs to the
+  account: if it is missing, older than 12 hours or past its reset, say so and
+  collaborate as usual, with no invented percentages. Never call Codex or raise
+  effort to move a counter or to reach a number; set no shares of work.
 
 The `/codex:*review` commands are typed by the user; for your own review, ask
 `codex-rescue` for a read-only review task.
