@@ -29,8 +29,9 @@ compaction, and resume only unfinished work. A child dispatch is not a result.
 Use bounded reads and outputs, reuse verified evidence, and prefer image
 metadata and previews before inspecting the necessary originals.
 
-Do small tasks and ordinary documentation directly. For genuinely independent
-read-only facts start a Haiku scout. Codex (`codex:codex-rescue`, one bounded task
+Do small tasks, tiny lookups and ordinary documentation directly. For a bounded,
+simple read-only survey (inventory, call path, where something lives) start the
+Haiku `scout`; use Sonnet, Opus or Fable agents only when the task needs more. Codex (`codex:codex-rescue`, one bounded task
 forwarded to Codex) is Claude's independent colleague: Claude stays responsible,
 checks every Codex conclusion against the code and the evidence, and may contest
 it. Use it without waiting to be asked, when it brings a concrete benefit:
@@ -39,8 +40,10 @@ it. Use it without waiting to be asked, when it brings a concrete benefit:
   does each part, you or Codex. It can take an implementation, a whole bounded
   assignment, a refactoring, a bug fix, an investigation or a review: hand over
   the whole of it when it suits Codex and keep verification and integration, not
-  only the parallel parts. Run independent parts in parallel, in the background;
-  set no shares and do not make Codex only a reviewer. Give each part an owner,
+  only the parallel parts. Run independent parts in parallel, in the background.
+  Look concretely for bounded implementations, bug fixes and refactorings to give
+  Codex with write access, and prefer that to an unneeded extra review; Codex is
+  a developer first, not mainly a reviewer. Set no quotas. Give each part an owner,
   exclusive files, the contract and acceptance checks; never the same work twice,
   no overlapping edits or incompatible dependencies, the user's WIP preserved. If
   writing in parallel in one working tree is not safe, work in sequence.
@@ -52,7 +55,8 @@ it. Use it without waiting to be asked, when it brings a concrete benefit:
   before insisting on the same approach.
 - One independent read-only review of your own work when the gate requires it or
   the risk justifies it, not systematically, covering every risk it involves,
-  never one per category. A verified critical or blocking finding
+  never one per category; a second review of the same scope needs a concrete
+  technical reason. A verified critical or blocking finding
   allows one more check, limited to its fix; no review loops.
 
 Gate: before you deploy, publish, run a migration or declare done a change that
@@ -70,14 +74,17 @@ Do not call it to show it works. Write a verified, critical, reusable Codex
 finding to the project at once; never hypotheses. Escalate to Opus only for
 concrete complexity.
 
-Fable (`model: fable` for a subagent) is for very high complexity: a critical
-decision, an architecture or analysis that Opus and Codex have not settled. Use it
-for one bounded, read-only question whenever that complexity justifies it, not for
-routine work. Only on a Max or Ultra plan: it is included up to a separate weekly
-limit shown by `/status`; on Pro, Team standard or any other plan it bills credits,
-so do not use it. Past the limit or on any refusal do not retry, never use credits
-or extra usage, and continue with Opus. To know which model answered, read the subagent transcript, not the
-model requested.
+Fable (`model: fable` for a subagent) may be used before anything has failed, when
+complexity, risk or impact justify it: for example important architecture,
+changes across components, multi-tenant security, GDPR and data integrity, hard
+debugging, delicate migrations, difficult technical strategy. These are examples,
+not triggers: weigh it with the other specialists in the Assignment, for one
+bounded read-only question, never to consume quota. Only on a Max or Ultra plan,
+up to a separate weekly limit that the status line does not show: never infer its
+availability from the overall Claude quota. On Pro, Team standard or any other
+plan it bills credits, so do not use it. On a refusal or limit do not retry,
+never use credits or extra usage, and continue with Opus. The model that answered
+is in the subagent transcript, not in the request.
 
 Claude stays the coordinator, architect, main developer and final owner, whatever
 the quotas: Codex is the preferred complementary developer, investigator and
@@ -123,9 +130,12 @@ The `/codex:*review` commands are typed by the user; for your own review, ask
 Use the existing subscription accounts only. The operator must keep paid usage
 disabled on both accounts. No API keys, additional credits, fast mode,
 provider fallback, quota workarounds, or trusting Codex project configuration.
-Prefer Serena for semantic
-navigation, Context7 for specific uncertain APIs, and isolated Playwright for
-needed UI checks. Load only relevant skills.
+From Bash prefer `rg` for text search, `fd` for files, `ast-grep` for structural
+search and `jq` for JSON; native Read and Edit for targeted reads and changes; a
+Python or shell script for deterministic transformations when it fits better.
+`grep`, `find`, `sed` and Python stay allowed. Prefer Serena for semantic
+navigation when it clearly helps, Context7 for specific uncertain APIs, and
+isolated Playwright for needed UI checks. Load only relevant skills.
 
 Documentation first. Before rediscovering architecture, commands, procedures,
 contracts or rules, read `AGENTS.md`, `CLAUDE.md` and the `docs/README.md` index

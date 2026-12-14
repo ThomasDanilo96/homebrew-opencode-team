@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The status line labels the context percentage `auto` and shows tokens and the model maximum apart. The Stop hook no longer reads a linted file as a script that was run, and asks for the reusable command only. The profile instructions let Fable be used before a failure, prefer the Haiku `scout`, the Rust tools from Bash and Codex write assignments, and ask for a reason before a second review of the same scope.
 - ClaudeCode BEST enables Fable for very high complexity (subagents), with Sonnet still the coordinator; credits and extra usage stay off.
 - ClaudeCode BEST loads a repository's instructions, commands and agents as
   filtered plain text, still without project settings, hooks or permissions.

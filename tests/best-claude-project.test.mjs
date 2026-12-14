@@ -188,7 +188,7 @@ test('closure reports edits left unverified and verification repeated without ed
 });
 
 test('the Stop reminder fires only for edited sessions with an undocumented verified command', () => {
-  const dir = repository('stop', { 'AGENTS.md': 'Test: `tools/other.sh`', 'tools/check.sh': '#!/bin/sh' });
+  const dir = repository('stop', { 'AGENTS.md': 'Test: `tools/other.sh`', 'tools/check.sh': '#!/bin/sh', 'plants/_gdpr_policies.py': '', 'app/checkout.py': '', 'app/tests_x.py': '' });
   const ok = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
   const use = (id, name, input, done = true) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }) + (done ? `\n${ok(id)}` : '');
   const fail = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'x' }] } });
@@ -206,6 +206,9 @@ test('the Stop reminder fires only for edited sessions with an undocumented veri
   assert.match(reminder([edit, run('b', 'cd app && make test')].join('\n'), dir), /make test/, 'make as a command');
   assert.equal(reminder([edit, run('b', "printf 'tools/check.sh'; echo \"x; tools/check.sh\" # tools/check.sh\ncat <<'EOF'\ntools/check.sh\nEOF")].join('\n'), dir), '', 'quoted text is not a run');
   assert.match(reminder([edit, run('b', "# don't skip this\n./tools/check.sh && echo 'done'")].join('\n'), dir), /check\.sh/, 'an apostrophe in a comment hides nothing');
+  // A file handed to a linter is not a script that was run: 'ci' inside 'policies', 'check' inside 'checkout'.
+  assert.equal(reminder([edit, run('b', 'ruff check --select F plants/_gdpr_policies.py app/checkout.py')].join('\n'), dir).includes('.py'), false, 'a linted file is no run');
+  assert.match(reminder([edit, run('b', 'python3 app/tests_x.py')].join('\n'), dir), /app\/tests_x\.py/, 'a real test file still counts');
   assert.equal(reminder([edit, run('b', './tools/check.sh || true')].join('\n'), dir), '', 'an alternative proves nothing');
   assert.equal(reminder([edit, use('b', 'Bash', { command: './tools/check.sh' }, false)].join('\n'), dir), '', 'no result, no run');
   assert.equal(reminder([use('e2', 'Bash', { command: 'echo "x > a.py"' }), run('b', './tools/check.sh')].join('\n'), dir), '', 'a quoted redirection is no edit');

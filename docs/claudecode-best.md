@@ -142,7 +142,7 @@ from iPhone are not verified.
 | Coordinator | Claude Sonnet, Medium effort |
 | Read-only scout | Claude Haiku |
 | Escalation | Claude Opus, on concrete complexity |
-| Very high complexity, critical decisions, hard analysis | Claude Fable, bounded read-only questions |
+| Very high complexity, risk or impact, weighed with the other specialists | Claude Fable, bounded read-only questions, also before any failure |
 | Delegated implementation, refactoring, bug fixes | GPT-6.3 Astra, Medium |
 | Complex debugging, architecture, security, critical reviews | GPT-6.3 Astra, High |
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
@@ -257,7 +257,9 @@ documents, makes no model request of its own, and cannot repeat: the
 continuation it causes is never blocked again. A session with no edits, a run without a
 successful result, or a command already documented gets no reminder. Text inside quotes,
 heredocs and comments, and commands joined by `||`, are never counted as runs. Only the turn that just
-ended counts, and a script that is not in the repository is ignored. The next
+ended counts, a script that is not in the repository is ignored, and so is a file handed to a linter
+or compiler (the check wants a whole word such as `test` or `ci` in the script name).
+The reminder asks for the reusable command, not a list of the files that were run. The next
 session finds the procedure in the documents and is told to run it as written.
 
 `handoff/docdrift.mjs` is the deterministic counterpart: no model, read-only, it
@@ -306,7 +308,11 @@ older setup keeps hooks added by the newer one. Logins and sessions stay.
 
 The profile answers in Italian and starts in the fullscreen, verbose view with a
 Tokyo Night two-line status line: model, effort, project, Git state, context,
-session time and, after the first response, subscription quotas. Change
+session time and, after the first response, subscription quotas. The context
+reads `ctx 86% auto · 343k · max 1.0M ↓22k`: the percentage is Claude Code's own, on
+its auto-compact window (400k by default on 1M models, compaction near 367k), not on
+the maximum; then tokens in context, the model maximum, and `↓` the output tokens of
+the last response. The window itself is not shown, because the status line data does not give it. Change
 `language`, `tui` or `viewMode` in the profile's `settings.json`; updates keep
 your choice.
 

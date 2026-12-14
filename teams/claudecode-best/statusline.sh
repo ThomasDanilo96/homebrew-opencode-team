@@ -59,11 +59,12 @@ printf '%s\n' "$line"
 if [[ -n $pct ]]; then
   filled=$((pct > 100 ? 10 : pct / 10)) bar=
   for ((i = 0; i < 10; i++)); do if ((i < filled)); then bar+=█; else bar+=░; fi; done
-  line="ctx $(level "$pct")$bar $pct%$reset"
+  line="ctx $(level "$pct")$bar $pct%$reset ${dim}auto$reset"
 else
   line="ctx ${dim}—$reset"
 fi
-[[ -n $used && -n $size ]] && line+=" $dim$(tokens "$used")/$(tokens "$size")$reset"
+[[ -n $used ]] && line+="${dim} · $(tokens "$used")$reset"
+[[ -n $size ]] && line+="${dim} · max $(tokens "$size")$reset"
 [[ -n $out ]] && line+=" ${dim}↓$(tokens "$out")$reset"
 [[ -n $ms ]] && line+="${sep}⏱ $(span $((${ms%.*} / 1000)))"
 line+=$(quota 5h "$five" "${five_at%.*}")

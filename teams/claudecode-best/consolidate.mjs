@@ -10,7 +10,8 @@ import { pathToFileURL } from 'node:url';
 
 // Commands that verify or build; the matched fragment is what documents must name.
 export const VERIFY = new RegExp([
-  String.raw`(?:\.{0,2}/)?[\w./-]*(?:check|test|lint|verify|build|ci)[\w.-]*\.(?:sh|py|mjs|js|rb)\b`,
+  // The keyword is a whole word of the file name: `ci` in `policies` or `check` in `checkout` is not one.
+  String.raw`(?:\.{0,2}/)?[\w./-]*?(?<![a-z])(?:check|tests?|lint|verify|build|ci)(?![a-z])[\w.-]*\.(?:sh|py|mjs|js|rb)\b`,
   String.raw`\b(?:pytest|unittest|tox|nox|ruff|rspec|phpunit)\b`,
   String.raw`\b(?:npm|yarn|pnpm|bun)(?: run)? (?:test|build|lint)\b`,
   String.raw`\b(?:cargo|go|mvn|gradle|dotnet) (?:test|build)\b`,
@@ -85,6 +86,7 @@ export function reminder(transcript, root) {
   return missing.length ? 'Hai eseguito con successo, e la documentazione del progetto non cita: ' +
     `${missing.slice(0, 5).map(fragment => `\`${fragment}\``).join(', ')}. Scrivi ora come si esegue, con i prerequisiti che hai trovato ` +
     '(in `docs/dev/testing.md`, `setup.md` o `AGENTS.md`, dove il progetto li tiene), poi concludi. ' +
+    'Documenta il comando riutilizzabile (esecutore e prerequisiti), non un elenco dei file eseguiti: se quello generale è già scritto, non aggiungere nulla. ' +
     'Se il mandato vieta di toccare i documenti, non farlo e dillo in una riga.' : '';
 }
 
