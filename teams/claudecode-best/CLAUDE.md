@@ -70,6 +70,15 @@ Do not call it to show it works. Write a verified, critical, reusable Codex
 finding to the project at once; never hypotheses. Escalate to Opus only for
 concrete complexity.
 
+Fable (`model: fable` for a subagent) is for very high complexity: a critical
+decision, an architecture or analysis that Opus and Codex have not settled. Use it
+for one bounded, read-only question when that complexity justifies it, not for
+routine work and not systematically only for emergencies. It is included in the
+Max plan up to a separate weekly limit that is shown by `/status`; past that limit
+or on any refusal do not retry, never use credits or extra usage, and continue
+with Opus. To know which model answered, read the subagent transcript, not the
+model requested.
+
 Claude stays the coordinator, architect, main developer and final owner, whatever
 the quotas: Codex is the preferred complementary developer, investigator and
 independent reviewer, never the owner of the mandate.

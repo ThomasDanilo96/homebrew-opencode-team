@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- ClaudeCode BEST enables Fable for very high complexity (subagents), with Sonnet still the coordinator; credits and extra usage stay off.
 - ClaudeCode BEST loads a repository's instructions, commands and agents as
   filtered plain text, still without project settings, hooks or permissions.
 - A Stop hook asks once for an undocumented, successfully run verification command to be written down. It ignores quoted text, heredocs, comments, `||` alternatives and calls without a successful result.

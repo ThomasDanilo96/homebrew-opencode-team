@@ -142,12 +142,13 @@ from iPhone are not verified.
 | Coordinator | Claude Sonnet, Medium effort |
 | Read-only scout | Claude Haiku |
 | Escalation | Claude Opus, on concrete complexity |
+| Very high complexity, critical decisions, hard analysis | Claude Fable, bounded read-only questions |
 | Delegated implementation, refactoring, bug fixes | GPT-6.3 Astra, Medium |
 | Complex debugging, architecture, security, critical reviews | GPT-6.3 Astra, High |
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
 | Small bounded assignments | GPT-6 Luna, Medium |
 
-**Fable is not enabled.** `availableModels` lists only `sonnet`, `haiku` and `opus`: a subagent or `--model` request for `fable` is silently replaced by the session model (the handoff then shows Sonnet). On a Pro plan Fable bills usage credits, which the zero extra-budget rule forbids; on Max it is included. Do not add `fable` to `availableModels` before `claudecode best auth status` reports Max.
+**Fable** is in `availableModels` since the Max 5x plan was recognised (`claudecode best auth status` reports `max`, `max_5x`). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On a Pro plan Fable bills credits, so the entry must be removed if the plan falls back to Pro. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from the subagent transcript, never from the request. The status line snapshot has no Fable counter.
 
 Claude is always the coordinator, architect, main developer and final owner; Codex
 is the preferred complementary colleague. The profile `CLAUDE.md` also asks Claude

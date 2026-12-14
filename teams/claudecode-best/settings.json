@@ -1,7 +1,7 @@
 {
   "forceLoginMethod": "claudeai",
   "model": "sonnet",
-  "availableModels": ["sonnet", "haiku", "opus"],
+  "availableModels": ["sonnet", "haiku", "opus", "fable"],
   "effortLevel": "medium",
   "modelSettings": {
     "claude-sonnet-5-5": {
