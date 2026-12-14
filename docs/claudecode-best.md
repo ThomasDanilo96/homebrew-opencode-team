@@ -251,8 +251,9 @@ When a session has changed files and ran, successfully, a verification command
 `AGENTS.md`, `CLAUDE.md` and `docs/` never name, a `Stop` hook asks once for it to
 be written down, with its prerequisites. It reads only the transcript and the
 documents, makes no model request of its own, and cannot repeat: the
-continuation it causes is never blocked again. A session with no edits, a failed
-run, or a command already documented gets no reminder. Only the turn that just
+continuation it causes is never blocked again. A session with no edits, a run without a
+successful result, or a command already documented gets no reminder. Text inside quotes,
+heredocs and comments, and commands joined by `||`, are never counted as runs. Only the turn that just
 ended counts, and a script that is not in the repository is ignored. The next
 session finds the procedure in the documents and is told to run it as written.
 

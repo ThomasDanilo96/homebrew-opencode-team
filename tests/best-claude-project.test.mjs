@@ -189,7 +189,8 @@ test('closure reports edits left unverified and verification repeated without ed
 
 test('the Stop reminder fires only for edited sessions with an undocumented verified command', () => {
   const dir = repository('stop', { 'AGENTS.md': 'Test: `tools/other.sh`', 'tools/check.sh': '#!/bin/sh' });
-  const use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const ok = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+  const use = (id, name, input, done = true) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } }) + (done ? `\n${ok(id)}` : '');
   const fail = id => JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'x' }] } });
   const edit = use('e', 'Edit', { file_path: path.join(dir, 'a.py') });
   const run = (id, command) => use(id, 'Bash', { command });
@@ -197,12 +198,17 @@ test('the Stop reminder fires only for edited sessions with an undocumented veri
   assert.equal(reminder([run('b', './tools/check.sh --fast')].join('\n'), dir), '', 'read-only session');
   assert.equal(reminder([run('b', './tools/check.sh --fast 2>&1 | tail -3 > /dev/null')].join('\n'), dir), '', 'redirect to nowhere is no edit');
   assert.match(reminder([run('w', "cat >> a.py <<'EOF'\nx\nEOF"), run('b', './tools/check.sh --fast')].join('\n'), dir), /check\.sh/, 'edit through the shell');
-  assert.equal(reminder([edit, run('b', './tools/check.sh --fast'), fail('b')].join('\n'), dir), '', 'failed run');
+  assert.equal(reminder([edit, use('b', 'Bash', { command: './tools/check.sh --fast' }, false), fail('b')].join('\n'), dir), '', 'failed run');
   assert.equal(reminder([edit, run('b', 'cat tools/check.sh && git log')].join('\n'), dir), '', 'only printed');
   assert.equal(reminder([edit, run('b', './tools/other.sh')].join('\n'), dir), '', 'already documented');
   assert.equal(reminder([edit, run('b', 'python3 -B -m unittest -q')].join('\n'), dir).includes('unittest'), true);
   assert.equal(reminder([edit, run('b', "python3 - <<'EOF'\ns.replace('x', '- rules that make Codex a colleague')\nEOF")].join('\n'), dir), '', 'the word make in prose');
   assert.match(reminder([edit, run('b', 'cd app && make test')].join('\n'), dir), /make test/, 'make as a command');
+  assert.equal(reminder([edit, run('b', "printf 'tools/check.sh'; echo \"x; tools/check.sh\" # tools/check.sh\ncat <<'EOF'\ntools/check.sh\nEOF")].join('\n'), dir), '', 'quoted text is not a run');
+  assert.match(reminder([edit, run('b', "# don't skip this\n./tools/check.sh && echo 'done'")].join('\n'), dir), /check\.sh/, 'an apostrophe in a comment hides nothing');
+  assert.equal(reminder([edit, run('b', './tools/check.sh || true')].join('\n'), dir), '', 'an alternative proves nothing');
+  assert.equal(reminder([edit, use('b', 'Bash', { command: './tools/check.sh' }, false)].join('\n'), dir), '', 'no result, no run');
+  assert.equal(reminder([use('e2', 'Bash', { command: 'echo "x > a.py"' }), run('b', './tools/check.sh')].join('\n'), dir), '', 'a quoted redirection is no edit');
   const prompt = JSON.stringify({ type: 'user', message: { content: 'domanda successiva' } });
   assert.equal(reminder([edit, run('b', './tools/check.sh --fast'), prompt].join('\n'), dir), '', 'an earlier turn is not repeated');
   assert.match(reminder([prompt, edit, run('b', './tools/check.sh --fast')].join('\n'), dir), /check\.sh/, 'the current turn counts');

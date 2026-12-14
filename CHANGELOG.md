@@ -4,7 +4,7 @@
 
 - ClaudeCode BEST loads a repository's instructions, commands and agents as
   filtered plain text, still without project settings, hooks or permissions.
-- A Stop hook asks once for an undocumented, successfully run verification command to be written down.
+- A Stop hook asks once for an undocumented, successfully run verification command to be written down. It ignores quoted text, heredocs, comments, `||` alternatives and calls without a successful result.
 - The profile instructions cover adaptive method, regression analysis,
   documentation bootstrap and knowledge consolidation.
 - Handoff lists identical file re-reads.

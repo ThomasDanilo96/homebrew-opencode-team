@@ -16,8 +16,15 @@ export const VERIFY = new RegExp([
   String.raw`\b(?:cargo|go|mvn|gradle|dotnet) (?:test|build)\b`,
   String.raw`(?<=(?:^|[;&|(])\s*)make(?: [\w-]+)?`, // a command, not the word in a sentence
 ].join('|'), 'g');
-// Writes made through the shell: redirections, sed -i, tee and scripted writes.
-const SHELL_WRITE = /(?:^|[^>&\d])>>?\s*(?!\/dev\/)[\w./~$"'-]|\bsed\s+-i|\btee\b|write_text|open\([^)]*['"][wa]/;
+// Writes made through the shell: redirections, sed -i and tee are read from the
+// code only; scripted writes (a heredoc running Python) from the whole command.
+const REDIRECT = /(?:^|[^>&\d])>>?\s*(?!\/dev\/)[\w./~$"'-]|\bsed\s+-i|\btee\b/;
+const SCRIPT_WRITE = /write_text|open\([^)]*['"][wa]/;
+// The command without heredoc bodies, quoted text and comments: what the shell runs.
+const code = command => command
+  .replace(/(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n\s*\3(?=\s|$)/g, '$1')
+  // One left-to-right pass: a quote inside a comment goes with the comment, a # inside quotes stays quoted.
+  .replace(/'[^']*'|"(?:[^"\\]|\\.)*"|(^|\s)#.*$/gm, (match, lead) => lead ?? match[0] + match[0]);
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 const records = text => text.split('\n').flatMap(line => { try { const entry = JSON.parse(line); return entry ? [entry] : []; } catch { return []; } });
@@ -28,26 +35,29 @@ const isPrompt = entry => entry.type === 'user' && !entry.isSidechain && !entry.
   (Array.isArray(entry.message?.content) && entry.message.content.some(part => part?.type === 'text')));
 
 export function verifiedCommands(transcript, root) {
-  const calls = new Map(), failed = new Set();
+  const calls = new Map(), succeeded = new Set();
   let edited = false;
   const all = records(transcript);
   for (const entry of all.slice(all.findLastIndex(isPrompt) + 1)) {
     if (entry.isSidechain || !Array.isArray(entry.message?.content)) continue;
     for (const part of entry.message.content) {
       if (part?.type === 'tool_use') calls.set(part.id, part);
-      if (part?.type === 'tool_result' && part.is_error) failed.add(part.tool_use_id);
+      if (part?.type === 'tool_result' && !part.is_error) succeeded.add(part.tool_use_id);
     }
   }
   const found = new Set();
   for (const [id, call] of calls) {
-    if (failed.has(id)) continue;
+    if (!succeeded.has(id)) continue; // no result, or a failed one: it did not happen
     const path = call.input?.file_path ?? call.input?.notebook_path;
     if (EDITS.has(call.name) && path && !relative(root, path).startsWith('..')) edited = true;
     if (call.name !== 'Bash') continue;
-    if (SHELL_WRITE.test(String(call.input?.command ?? ''))) edited = true;
+    const raw = String(call.input?.command ?? ''), script = code(raw);
+    if (REDIRECT.test(script) || SCRIPT_WRITE.test(raw)) edited = true;
+    // `a || b` does not say which of the two ran or failed: it proves nothing.
+    if (script.includes('||')) continue;
     // Output of cat, grep or echo is not a run of the command it prints.
-    for (const segment of String(call.input?.command ?? '').split(/&&|\|\||;|\n/)) {
-      if (/^\s*(?:cat|grep|rg|echo|ls|head|tail|sed|git|touch)\b/.test(segment)) continue;
+    for (const segment of script.split(/&&|;|\n/)) {
+      if (/^\s*(?:cat|grep|rg|echo|printf|ls|head|tail|sed|git|touch)\b/.test(segment)) continue;
       for (const [fragment] of segment.matchAll(VERIFY)) {
         const name = fragment.replace(/^\.\//, '').trim();
         // A script that is not in this repository (a fixture, another project) is not its procedure.
