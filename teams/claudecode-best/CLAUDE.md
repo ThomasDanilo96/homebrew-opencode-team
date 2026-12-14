@@ -72,11 +72,11 @@ concrete complexity.
 
 Fable (`model: fable` for a subagent) is for very high complexity: a critical
 decision, an architecture or analysis that Opus and Codex have not settled. Use it
-for one bounded, read-only question when that complexity justifies it, not for
-routine work and not systematically only for emergencies. It is included in the
-Max plan up to a separate weekly limit that is shown by `/status`; past that limit
-or on any refusal do not retry, never use credits or extra usage, and continue
-with Opus. To know which model answered, read the subagent transcript, not the
+for one bounded, read-only question whenever that complexity justifies it, not for
+routine work. Only on a Max or Ultra plan: it is included up to a separate weekly
+limit shown by `/status`; on Pro, Team standard or any other plan it bills credits,
+so do not use it. Past the limit or on any refusal do not retry, never use credits
+or extra usage, and continue with Opus. To know which model answered, read the subagent transcript, not the
 model requested.
 
 Claude stays the coordinator, architect, main developer and final owner, whatever

@@ -33,12 +33,12 @@ credentials and sessions. ClaudeCode BEST has no quota governor.
   installs OpenCode Team only.
 - Homebrew. The formula brings Git, Node.js 22 and uv; `jq` is part of macOS.
 - A Claude subscription that includes Claude Code, and a ChatGPT plan that
-  includes Codex. Qualification used Claude Pro. Max, Team and Enterprise
-  sign-ins are accepted but were not tested. API keys are not supported.
+  includes Codex. Qualification used Claude Pro, and Fable was qualified on Max 5x.
+  Team and Enterprise sign-ins are accepted but were not tested. API keys are not supported.
 - Network access during setup.
 
-Which models and how much usage you get depend on your plans. Opus, GPT-6.3 Astra,
-GPT-6.2 Sol and GPT-6 Luna may not all be available to you.
+Which models and how much usage you get depend on your plans. Opus, Fable (Max and Ultra only),
+GPT-6.3 Astra, GPT-6.2 Sol and GPT-6 Luna may not all be available to you.
 
 ## Install
 
@@ -148,7 +148,7 @@ from iPhone are not verified.
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
 | Small bounded assignments | GPT-6 Luna, Medium |
 
-**Fable** is in `availableModels` since the Max 5x plan was recognised (`claudecode best auth status` reports `max`, `max_5x`). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On a Pro plan Fable bills credits, so the entry must be removed if the plan falls back to Pro. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from the subagent transcript, never from the request. The status line snapshot has no Fable counter.
+**Fable** is in `availableModels` since the Max 5x plan was recognised (`claudecode best auth status` reports `max`, `max_5x`). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from the subagent transcript, never from the request. The status line snapshot has no Fable counter.
 
 Claude is always the coordinator, architect, main developer and final owner; Codex
 is the preferred complementary colleague. The profile `CLAUDE.md` also asks Claude
