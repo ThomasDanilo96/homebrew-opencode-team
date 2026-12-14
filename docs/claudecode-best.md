@@ -74,7 +74,8 @@ claudecode best confirm-no-extra-usage
 cd your-project && claudecode best
 ```
 
-`confirm-no-extra-usage` asks you to check that Claude usage credits are off and
+`confirm-no-extra-usage` must be run in a terminal: you type `yes` and press Enter
+(it gives up after two minutes, and a piped answer is refused). It asks you to check that Claude usage credits are off and
 that Codex has neither paid credits nor automatic reload. It records your answer;
 it cannot monitor billing. Signing in again through the launcher clears it.
 

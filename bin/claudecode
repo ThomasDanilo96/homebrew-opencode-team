@@ -47,6 +47,8 @@ case "${1:-}" in
     esac ;;
   confirm-no-extra-usage)
     [[ $# == 1 ]] || exit 2
+    # The answer must be typed: with no terminal the prompt is invisible and read waits for ever.
+    [[ -t 0 ]] || { echo 'Run claudecode best confirm-no-extra-usage in a terminal: it asks you to type yes.' >&2; exit 1; }
     verify_billing=1 ;;
   --help|--version|doctor|plugin|mcp) exec "$claude" "$@" ;;
   remote-control|rc)
@@ -74,7 +76,7 @@ Check both accounts before confirming:
   - Codex (ChatGPT settings): no paid credits and no automatic reload.
 This only records your check; it cannot monitor billing.
 EOF
-  read -r -p 'Type yes if both are true: ' answer || answer=
+  read -r -t 120 -p 'Type yes and press Enter if both are true (Ctrl-C to cancel): ' answer || { echo; echo 'No answer received. Not recorded.' >&2; exit 1; }
   [[ $answer == yes ]] || { echo 'Not recorded.' >&2; exit 1; }
   : > "$billing_marker"
   echo 'Recorded operator confirmation for Claude usage credits and Codex paid credits.'

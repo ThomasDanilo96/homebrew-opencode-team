@@ -171,6 +171,15 @@ printf '%s\\n' "$@"
   assert.equal(launch('-p', 'parla di fable').status, 0, 'a prompt is not a model request');
   assert.equal(launch('--model', 'opus', '-p', 'x').status, 0);
   fs.rmSync(path.join(home, 'plan'));
+  // The confirmation is typed in a terminal: with a pipe it ends at once with a message, and a piped yes records nothing.
+  const marker = path.join(profile, 'no-extra-usage-confirmed');
+  fs.rmSync(marker);
+  const piped = spawnSync('/bin/bash', [path.join(root, 'bin/claudecode'), 'best', 'confirm-no-extra-usage'],
+    { cwd: alpha, encoding: 'utf8', input: 'yes\n', timeout: 20000, env: { HOME: home, PATH: '/usr/bin:/bin' } });
+  assert.equal(piped.status, 1, piped.stderr);
+  assert.match(piped.stderr, /in a terminal/);
+  assert.equal(fs.existsSync(marker), false, 'a piped yes is not a confirmation');
+  write(marker, '');
   assert.equal(launch('--permission-mode', 'bypassPermissions').status, 2);
 });
 

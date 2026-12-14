@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.19
+
+- Fix: `claudecode best confirm-no-extra-usage` waited for ever, with no visible prompt, when it was not run in a terminal. It now needs a terminal, says so at once, shows what to type, gives up after two minutes and records nothing from a piped answer. The billing confirmation itself is unchanged.
+
 ## 0.3.18
 
 ClaudeCode BEST, MONARCH edition. OpenCode Team is unchanged apart from the shared
