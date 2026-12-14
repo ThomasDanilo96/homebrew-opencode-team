@@ -1,8 +1,8 @@
 class OpencodeTeam < Formula
   desc "Isolated BEST and FREE profiles for OpenCode V2 and Claude Code"
   homepage "https://github.com/ThomasDanilo96/homebrew-opencode-team"
-  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.17.tar.gz"
-  sha256 "c5bab524e75d1c4440d53d892e60ec8dfb168e0691d75192999239b79368faa2"
+  url "https://github.com/ThomasDanilo96/homebrew-opencode-team/archive/refs/tags/v0.3.18.tar.gz"
+  sha256 "d15f8f8f8984981d4f216ec4def500e698dac17c25b9a1a0ee22c48a8d7fa5f8"
   license "MIT"
 
   depends_on "git"
@@ -15,8 +15,8 @@ class OpencodeTeam < Formula
 
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.17/opencode-team-runtime-2.4.4-darwin-arm64.tar.gz"
-        sha256 "a96dac78d7014c4c267aa3135d0b980cd682b41f3b01279d2391568baa96b23b"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.18/opencode-team-runtime-2.4.4-darwin-arm64.tar.gz"
+        sha256 "9e6ffa4df9a5303adc74bb0f0ddf906f0da0ed0a9babb0a32634e8d91eaa21c5"
       end
     end
   end
@@ -24,15 +24,15 @@ class OpencodeTeam < Formula
   on_linux do
     on_arm do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.17/opencode-team-runtime-2.4.4-linux-arm64.tar.gz"
-        sha256 "16f8db38311d2d684a7875186dc4ffcd01786144d0ee4d2babb49831e91ff614"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.18/opencode-team-runtime-2.4.4-linux-arm64.tar.gz"
+        sha256 "edbe39c3d04740fd4df0021a1c5ac0d718ca8ec62f18d4432a5e391b1ad3cd40"
       end
     end
 
     on_intel do
       resource "team-runtime" do
-        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.17/opencode-team-runtime-2.4.4-linux-x64-baseline.tar.gz"
-        sha256 "41fe6a2339fe65fe89c40483d5aed043d8405253e47382f31f1710afef785ea6"
+        url "https://github.com/ThomasDanilo96/homebrew-opencode-team/releases/download/v0.3.18/opencode-team-runtime-2.4.4-linux-x64-baseline.tar.gz"
+        sha256 "6e5a5ec92d10a9678df97e8d377802b8a1a6ee59514c36e3eec0006b549d7b0f"
       end
     end
   end
