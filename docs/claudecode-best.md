@@ -147,6 +147,8 @@ from iPhone are not verified.
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
 | Small bounded assignments | GPT-6 Luna, Medium |
 
+**Fable is not enabled.** `availableModels` lists only `sonnet`, `haiku` and `opus`: a subagent or `--model` request for `fable` is silently replaced by the session model (the handoff then shows Sonnet). On a Pro plan Fable bills usage credits, which the zero extra-budget rule forbids; on Max it is included. Do not add `fable` to `availableModels` before `claudecode best auth status` reports Max.
+
 Claude is always the coordinator, architect, main developer and final owner; Codex
 is the preferred complementary colleague. The profile `CLAUDE.md` also asks Claude
 to read the latest Codex quota snapshot (the `rate_limits` of the newest Codex
