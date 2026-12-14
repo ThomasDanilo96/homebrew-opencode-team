@@ -67,9 +67,9 @@ const ARMY = [['♛', 'Sonnet 5.5', 'Coordinator'], ['∞', 'Fable 5.2', 'Strate
   ['↯', 'Astra 6.3', 'Development'], ['◎', 'Haiku 5.5', 'Recon'], ['☼', 'Sol 6.2', 'Implementation'], ['☾', 'Luna 6', 'Tasks']];
 const ORDER = [0, 1, 2, 3, 4, 5, 6];
 
-// The portrait: the local one in the profile if there is one, else the bundled original character.
+// The portrait: the local one in the profile if there is one, else the bundled default portrait.
 const load = (file) => { try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d.w === PW && d.h === PH * 2 && d.px.length === d.w * d.h ? d : null; } catch { return null; } };
-const portrait = tier === 'full' ? (profile && load(path.join(profile, 'awaken/portrait.json'))) || load(path.join(import.meta.dirname, 'awaken/original.json')) : null;
+const portrait = tier === 'full' ? (profile && load(path.join(profile, 'awaken/portrait.json'))) || load(path.join(import.meta.dirname, 'awaken/portrait.json')) : null;
 let pix, glow;
 if (portrait) {
   const ALPHA = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/';

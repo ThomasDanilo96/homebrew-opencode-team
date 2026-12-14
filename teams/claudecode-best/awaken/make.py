@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the portrait data of the start screen (a development tool, never run at startup).
 
-  make.py original OUT.json            the bundled original character (drawn here)
+  make.py original OUT.json            an alternative original character, a crowned helm (drawn here)
   make.py image SRC CROP EYE OUT.json  a local portrait from your own image
       CROP and EYE are left,top,right,bottom in source pixels (EYE: where the eye glows)
   make.py preview DATA.json OUT.png    enlarged picture of the data, to look at it

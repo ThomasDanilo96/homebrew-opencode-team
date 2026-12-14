@@ -209,7 +209,7 @@ It is plain terminal output from `teams/claudecode-best/awaken.mjs`, run by the
 launcher with the profile's Node after its checks and before Claude Code starts:
 no file written, network, model or token, and nothing reaches the AI context. The
 text is rendered by the terminal; only the portrait is half-block pixels, prepared
-in advance (`teams/claudecode-best/awaken/original.json`, 4.6 KB).
+in advance (`teams/claudecode-best/awaken/portrait.json`, 4.4 KB).
 
 - **Switch it off:** `touch ~/.config/claudecode/best/no-awaken`, or
   `BEST_NO_AWAKEN=1` for one launch. `NO_COLOR` or `TERM=dumb` gives the text only,
@@ -222,11 +222,16 @@ in advance (`teams/claudecode-best/awaken/original.json`, 4.6 KB).
   screen with the portrait (24-bit is assumed from `COLORTERM=truecolor` or
   Terminal.app on macOS 26 or later). Otherwise, from 66 by 28, the panel without
   the portrait (256 colours). Smaller: one line.
-- **The portrait is an original character** (a crowned helm). A portrait of your own
-  stays on your machine: `python3 teams/claudecode-best/awaken/make.py image SRC
-  CROP EYE ~/.config/claudecode/best/awaken/portrait.json` (CROP and EYE are
-  `left,top,right,bottom` in source pixels; needs Pillow), and the screen uses it
-  instead of the bundled one. Do not publish artwork you have no right to.
+- **The portrait** is the default one shipped in `teams/claudecode-best/awaken/portrait.json`:
+  a data file apart from the code, to be replaced freely. It depicts Sung Jinwoo
+  from *Solo Leveling*; the project is not affiliated with or endorsed by the
+  work or its owners, and the distribution rights of the character have not been
+  verified (a residual risk the maintainer accepts). Your own portrait stays on
+  your machine and wins over the bundled one: `python3
+  teams/claudecode-best/awaken/make.py image SRC CROP EYE
+  ~/.config/claudecode/best/awaken/portrait.json` (CROP and EYE are
+  `left,top,right,bottom` in source pixels; needs Pillow). `make.py original`
+  draws an alternative original character (a crowned helm) to ship instead.
 
 Tests: `python3 tests/claudecode-awaken.py` (behaviour, on a pseudo-terminal). How
 it looks is judged on a real terminal.
