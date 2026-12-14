@@ -33,12 +33,17 @@ credentials and sessions. ClaudeCode BEST has no quota governor.
   installs OpenCode Team only.
 - Homebrew. The formula brings Git, Node.js 22 and uv; `jq` is part of macOS.
 - A Claude subscription that includes Claude Code, and a ChatGPT plan that
-  includes Codex. Qualification used Claude Pro, and Fable was qualified on Max 5x.
-  Team and Enterprise sign-ins are accepted but were not tested. API keys are not supported.
+  includes Codex. Qualification used Claude Pro and Max 5x. The launcher accepts Pro,
+  Max, Team and Enterprise sign-ins; Team and Enterprise were not tested. API keys
+  are not supported.
 - Network access during setup.
 
 Which models and how much usage you get depend on your plans. Opus, Fable (Max and Ultra only),
 GPT-6.3 Astra, GPT-6.2 Sol and GPT-6 Luna may not all be available to you.
+Fable is part of Max and Ultra up to a separate weekly limit; on Pro it bills usage
+credits, so keep them off (see `confirm-no-extra-usage`): the instructions then
+forbid it and a request that fails is not retried. A missing Codex login stops the
+launcher; Codex over quota or unavailable is reported and work continues without it.
 
 ## Install
 
@@ -320,6 +325,7 @@ your choice.
 
 - Routing, skill selection and documentation are instructions, not guarantees.
 - Billing protection is a set of local checks plus your own confirmation.
+- No token or speed saving is claimed; none has been measured end to end.
 - Sessions of other Claude Code profiles are not migrated.
 - Active subagents and Codex jobs are not shown in the status line.
 - The official Codex transfer does not accept this profile's transcripts.

@@ -2,18 +2,20 @@
 
 ## Unreleased
 
-- The status line labels the context percentage `auto` and shows tokens and the model maximum apart. The Stop hook no longer reads a linted file as a script that was run, and asks for the reusable command only. The profile instructions let Fable be used before a failure, prefer the Haiku `scout`, the Rust tools from Bash and Codex write assignments, and ask for a reason before a second review of the same scope.
-- ClaudeCode BEST enables Fable for very high complexity (subagents), with Sonnet still the coordinator; credits and extra usage stay off.
-- ClaudeCode BEST loads a repository's instructions, commands and agents as
-  filtered plain text, still without project settings, hooks or permissions.
-- A Stop hook asks once for an undocumented, successfully run verification command to be written down. It ignores quoted text, heredocs, comments, `||` alternatives and calls without a successful result.
-- The profile instructions cover adaptive method, regression analysis,
-  documentation bootstrap and knowledge consolidation.
-- Handoff lists identical file re-reads.
-- The Stop hook looks only at the turn that ended and ignores scripts outside the repository.
-- `/handoff remoto` returns the report as the answer, for Remote Control, where the Mac clipboard and blocked-command messages are out of reach.
-- The profile instructions make Codex an autonomous collaborator: one aggregated read-only review per significant change, delegation of independent work, a second opinion after two failed attempts, and an explicit report when Codex is unavailable.
-- `docdrift.mjs` lists documented repository paths that no longer exist, without a model.
+## 0.3.18
+
+ClaudeCode BEST, MONARCH edition. OpenCode Team is unchanged apart from the shared
+session report (see Handoff). No token or speed saving is claimed: none has been
+measured end to end.
+
+- Models: Claude Sonnet coordinates, Haiku scouts, Opus handles concrete complexity and Fable is available for very high complexity, risk or impact, as bounded read-only questions. Fable is included in Claude Max and Ultra only; on other plans the instructions forbid it, and it never uses credits or extra usage. Codex runs GPT-6.3 Astra (Medium for delegated implementation, High for complex work and critical reviews), Sol or Luna.
+- Collaboration: Codex is a developer first, with write assignments for bounded work, read-only reviews proportionate to the risk, and routing by weekly quota that is adaptive and never forced.
+- Project knowledge: the profile loads a repository's instructions, commands and agents as filtered plain text, without project settings, hooks or permissions. It scaffolds `AGENTS.md` and `docs/` when missing and keeps the existing structure otherwise.
+- A Stop hook asks once for an undocumented, successfully run verification command to be written down. It ignores quoted text, heredocs, comments, `||` alternatives, files handed to a linter and calls without a successful result, and asks for the reusable command only. `docdrift.mjs` lists documented paths that no longer exist, with no model.
+- Handoff: `/handoff remoto` returns the report as the answer for Remote Control with no model request. The shared session report, also used by OpenCode Team, keeps every final answer of a turn, marks a superseded one, and adds the content of the current mandate.
+- The `scout` checks `AGENTS.md` and `docs/README.md` before searching the code. The instructions prefer `rg`, `fd`, `ast-grep` and `jq` from Bash and keep the native tools.
+- The status line shows the context as `86% auto · 343k · max 1.0M ↓22k`: the percentage on the auto-compact window, tokens in context, the model maximum, and the output tokens of the last response.
+- `confirm-no-extra-usage` stays your own confirmation for each user and each sign-in; nothing buys credits or falls back to a paid mode.
 
 ## 0.3.17
 
