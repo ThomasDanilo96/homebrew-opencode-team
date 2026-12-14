@@ -189,10 +189,25 @@ and pull request commands keep their flow. Claude verifies every Codex
 conclusion and remains responsible. Limits found in the installed plugin:
 `codex-rescue` writes unless the prompt says read-only; it cannot call the native
 `/codex:review` commands, so Claude's own review is a read-only task; the plugin
-does not enforce exclusive files in parallel work; write delegation is supported by the
-plugin but has not yet been verified on real work; the job record does not state
+does not enforce exclusive files in parallel work; write delegations have been used on real
+work (technical documentation, the labels of a form, a status line change) and integrated after
+reading the diff; the job record does not state
 which model ran; an empty answer means Codex was unavailable, not "no findings".
 When Codex is unavailable, the missing mandatory review is reported, never passed.
+
+## Start screen
+
+A new interactive session starts with a short ANSI screen (about a second): the
+MONARCH emblem, ARISE, the installed version and the models the profile is
+configured for, which does not mean your plan includes them all. It is plain
+terminal output from `teams/claudecode-best/awaken.sh`, run by the launcher
+after its checks and before Claude Code starts: no file, network or model, and
+nothing reaches the AI context. It is skipped without a terminal (pipes,
+redirections), for `-p`, `--continue`, `--resume`, `--output-format`,
+`--input-format`, the subcommands (`setup`, `auth`, `agents`, `--version` ...) and the
+administrative commands. `NO_COLOR` or `TERM=dumb` gives it without colours or
+pauses, and a terminal under 60 columns or 20 rows gets one line. Test:
+`python3 tests/claudecode-awaken.py`.
 
 ## Skills and MCP
 

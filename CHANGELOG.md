@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Start screen (MONARCH EDITION): a short ANSI sequence on a new interactive terminal session, skipped for resume, continue, print mode, subcommands, pipes and `NO_COLOR`. Nothing is passed to the AI.
 - Routing instructions rewritten to be active: a bounded Fable consultation is planned before implementing substantial architecture, security, tenant, GDPR, data or migration work; the Assignment names an owner for each significant part; Codex is preferred, with write access, for independent parts with a clear contract; the weekly quota snapshots set the pace once per mandate. Instructions only, no hook or router; the effect on real work is not measured yet.
 
 ## 0.3.19

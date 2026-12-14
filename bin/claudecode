@@ -103,16 +103,17 @@ done
 # settings, hooks and permissions stay excluded by --setting-sources user.
 project=()
 # Whole arguments only, up to "--": a prompt that mentions an option is not one.
-load=1 instruct=1
+load=1 instruct=1 banner=1
 for arg in "$@"; do
   case "$arg" in
     --) break ;;
     --safe-mode|--bare) load=0 ;;
+    -p|--print|-c|--continue|-r|--resume|--resume=*|--from-pr|--from-pr=*|--output-format|--output-format=*|--input-format|--input-format=*) banner=0 ;;
     --append-system-prompt|--append-system-prompt=*|--append-system-prompt-file|--append-system-prompt-file=*) instruct=0 ;;
   esac
 done
 case "${1:-}" in
-  agents|attach|logs|stop|update|install|setup-token|project|ultrareview|auto-mode|gateway) ;;
+  agents|attach|logs|stop|update|install|setup-token|project|ultrareview|auto-mode|gateway) banner=0 ;;
   *)
     if [[ $load == 1 ]]; then
       if context=$("$CLAUDE_CONFIG_DIR/fallback/node" "$root/teams/claudecode-best/project.mjs" "$CLAUDE_CONFIG_DIR/state/project"); then
@@ -124,4 +125,8 @@ case "${1:-}" in
       fi
     fi ;;
 esac
+# MONARCH start screen: only a new interactive session, on a terminal, after every check.
+if [[ $banner == 1 && -t 0 && -t 1 ]]; then
+  /bin/bash "$root/teams/claudecode-best/awaken.sh" "$(cat "$CLAUDE_CONFIG_DIR/.installed-version" "$root/VERSION" 2>/dev/null | head -1)" || true
+fi
 exec "$claude" --setting-sources user --settings "$CLAUDE_CONFIG_DIR/settings.json" ${project[@]+"${project[@]}"} "$@"

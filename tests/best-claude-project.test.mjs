@@ -181,6 +181,9 @@ printf '%s\\n' "$@"
   assert.equal(fs.existsSync(marker), false, 'a piped yes is not a confirmation');
   write(marker, '');
   assert.equal(launch('--permission-mode', 'bypassPermissions').status, 2);
+
+  // The start screen needs a terminal (tests/claudecode-awaken.py): without one it never appears, nor in the arguments.
+  assert.doesNotMatch(launch('-p', 'x').stdout + launch().stdout, /ARISE|SHADOW/);
 });
 
 test('re-reads count completed reads and reset after an edit', () => {
