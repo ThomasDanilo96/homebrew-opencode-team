@@ -54,10 +54,12 @@ case "${1:-}" in
     exec "$0" best --remote-control "$@" ;;
 esac
 
-if ! "$claude" auth status | "$CLAUDE_CONFIG_DIR/fallback/node" -e '
+if ! plan=$("$claude" auth status | "$CLAUDE_CONFIG_DIR/fallback/node" -e '
   const a = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  process.exit(a.loggedIn && a.authMethod === "claude.ai" && a.apiProvider === "firstParty" && ["pro", "max", "team", "enterprise"].includes(a.subscriptionType) ? 0 : 1);
-'; then
+  const ok = a.loggedIn && a.authMethod === "claude.ai" && a.apiProvider === "firstParty" && ["pro", "max", "team", "enterprise"].includes(a.subscriptionType);
+  if (ok) console.log(a.subscriptionType);
+  process.exit(ok ? 0 : 1);
+'); then
   echo 'Claude subscription sign-in required: claudecode best auth login' >&2
   exit 1
 fi
@@ -83,7 +85,13 @@ fi
   exit 1
 }
 
+prev=
 for arg in "$@"; do
+  # Fable is part of Max only; on any other plan it would bill credits.
+  if [[ $plan != max && ( $arg == --model=*[Ff]able* || ( $prev == --model && $arg == *[Ff]able* ) ) ]]; then
+    echo "Fable is not included in the $plan plan: use another model." >&2; exit 2
+  fi
+  prev=$arg
   case "$arg" in
     --settings|--settings=*|--setting-sources|--setting-sources=*|--dangerously-skip-permissions|--allow-dangerously-skip-permissions|bypassPermissions|--permission-mode=bypassPermissions)
       echo "Unsupported BEST override: $arg" >&2; exit 2 ;;

@@ -142,7 +142,7 @@ test('the launcher keeps its protections and adds only the filtered snapshot', (
   fs.mkdirSync(path.join(profile, 'fallback'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(profile, 'fallback/node'));
   write(path.join(home, '.local/bin/claude'), `#!/bin/bash
-if [[ \${1:-} == auth ]]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}'; exit; fi
+if [[ \${1:-} == auth ]]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"'"$(cat "$HOME/plan" 2>/dev/null || echo max)"'"}'; exit; fi
 printf '%s\\n' "$@"
 `);
   write(path.join(profile, 'bin/codex'), "#!/bin/bash\necho 'Logged in using ChatGPT'\n");
@@ -164,6 +164,13 @@ printf '%s\\n' "$@"
   assert.match(launch('rc').stdout, /^--remote-control$/m);
   assert.equal(launch('--setting-sources=project').status, 2);
   assert.equal(launch('--dangerously-skip-permissions').status, 2);
+  assert.equal(launch('--model', 'fable', '-p', 'x').status, 0, 'Fable is allowed on Max');
+  write(path.join(home, 'plan'), 'pro');
+  assert.equal(launch('--model', 'fable', '-p', 'x').status, 2, 'Fable is refused on Pro');
+  assert.equal(launch('--model=fable', '-p', 'x').status, 2);
+  assert.equal(launch('-p', 'parla di fable').status, 0, 'a prompt is not a model request');
+  assert.equal(launch('--model', 'opus', '-p', 'x').status, 0);
+  fs.rmSync(path.join(home, 'plan'));
   assert.equal(launch('--permission-mode', 'bypassPermissions').status, 2);
 });
 

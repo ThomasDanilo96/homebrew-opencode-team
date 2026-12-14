@@ -325,6 +325,7 @@ your choice.
 
 - Routing, skill selection and documentation are instructions, not guarantees.
 - Billing protection is a set of local checks plus your own confirmation.
+- The launcher refuses `--model fable` outside a Max plan; a `/model` choice made inside a session, or a subagent model, is not intercepted and relies on the instructions.
 - No token or speed saving is claimed; none has been measured end to end.
 - Sessions of other Claude Code profiles are not migrated.
 - Active subagents and Codex jobs are not shown in the status line.
