@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Start screen (MONARCH EDITION): a short ANSI sequence on a new interactive terminal session, skipped for resume, continue, print mode, subcommands, pipes and `NO_COLOR`. Nothing is passed to the AI.
+- Start screen (MONARCH EDITION): about 4.5 seconds of animated terminal output on a new interactive session, with an original portrait, the title, ARISE and the seven configured models with their roles. Any key or Ctrl-C skips it; `no-awaken` in the profile or `BEST_NO_AWAKEN=1` switches it off; it is not shown for resume, continue, print mode, subcommands, pipes or `NO_COLOR`. Nothing is passed to the AI.
 - Routing instructions rewritten to be active: a bounded Fable consultation is planned before implementing substantial architecture, security, tenant, GDPR, data or migration work; the Assignment names an owner for each significant part; Codex is preferred, with write access, for independent parts with a clear contract; the weekly quota snapshots set the pace once per mandate. Instructions only, no hook or router; the effect on real work is not measured yet.
 
 ## 0.3.19

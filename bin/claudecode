@@ -127,6 +127,6 @@ case "${1:-}" in
 esac
 # MONARCH start screen: only a new interactive session, on a terminal, after every check.
 if [[ $banner == 1 && -t 0 && -t 1 ]]; then
-  /bin/bash "$root/teams/claudecode-best/awaken.sh" "$(cat "$CLAUDE_CONFIG_DIR/.installed-version" "$root/VERSION" 2>/dev/null | head -1)" || true
+  "$CLAUDE_CONFIG_DIR/fallback/node" "$root/teams/claudecode-best/awaken.mjs" "$(cat "$CLAUDE_CONFIG_DIR/.installed-version" "$root/VERSION" 2>/dev/null | head -1)" || true
 fi
 exec "$claude" --setting-sources user --settings "$CLAUDE_CONFIG_DIR/settings.json" ${project[@]+"${project[@]}"} "$@"

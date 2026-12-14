@@ -197,17 +197,39 @@ When Codex is unavailable, the missing mandatory review is reported, never passe
 
 ## Start screen
 
-A new interactive session starts with a short ANSI screen (about a second): the
-MONARCH emblem, ARISE, the installed version and the models the profile is
-configured for, which does not mean your plan includes them all. It is plain
-terminal output from `teams/claudecode-best/awaken.sh`, run by the launcher
-after its checks and before Claude Code starts: no file, network or model, and
-nothing reaches the AI context. It is skipped without a terminal (pipes,
-redirections), for `-p`, `--continue`, `--resume`, `--output-format`,
-`--input-format`, the subcommands (`setup`, `auth`, `agents`, `--version` ...) and the
-administrative commands. `NO_COLOR` or `TERM=dumb` gives it without colours or
-pauses, and a terminal under 60 columns or 20 rows gets one line. Test:
-`python3 tests/claudecode-awaken.py`.
+A new interactive session opens with the MONARCH EDITION screen (about 4.5
+seconds): a portrait emerging from the dark with a violet eye, the crown, MONARCH
+EDITION, ARISE, `CLAUDECODE BEST` with the installed version, and THE SHADOW ARMY
+with the seven configured models and their roles. "Configured" does not mean
+that your plan includes them all; availability follows your own plans. Any key
+skips it (that key is consumed, whatever else you typed stays for Claude Code),
+and so does Ctrl-C.
+
+It is plain terminal output from `teams/claudecode-best/awaken.mjs`, run by the
+launcher with the profile's Node after its checks and before Claude Code starts:
+no file written, network, model or token, and nothing reaches the AI context. The
+text is rendered by the terminal; only the portrait is half-block pixels, prepared
+in advance (`teams/claudecode-best/awaken/original.json`, 4.6 KB).
+
+- **Switch it off:** `touch ~/.config/claudecode/best/no-awaken`, or
+  `BEST_NO_AWAKEN=1` for one launch. `NO_COLOR` or `TERM=dumb` gives the text only,
+  without pauses.
+- **Never shown** without a terminal (pipes, redirections), for `-p`, `--continue`,
+  `--resume`, `--output-format`, `--input-format`, the subcommands and the
+  administrative commands (`setup`, `uninstall`, `auth`, `confirm-no-extra-usage`,
+  `--version` ...).
+- **By terminal:** 24-bit colour and at least 120 columns by 39 rows: the whole
+  screen with the portrait (24-bit is assumed from `COLORTERM=truecolor` or
+  Terminal.app on macOS 26 or later). Otherwise, from 66 by 28, the panel without
+  the portrait (256 colours). Smaller: one line.
+- **The portrait is an original character** (a crowned helm). A portrait of your own
+  stays on your machine: `python3 teams/claudecode-best/awaken/make.py image SRC
+  CROP EYE ~/.config/claudecode/best/awaken/portrait.json` (CROP and EYE are
+  `left,top,right,bottom` in source pixels; needs Pillow), and the screen uses it
+  instead of the bundled one. Do not publish artwork you have no right to.
+
+Tests: `python3 tests/claudecode-awaken.py` (behaviour, on a pseudo-terminal). How
+it looks is judged on a real terminal.
 
 ## Skills and MCP
 
