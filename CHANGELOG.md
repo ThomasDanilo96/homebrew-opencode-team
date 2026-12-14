@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Routing instructions rewritten to be active: a bounded Fable consultation is planned before implementing substantial architecture, security, tenant, GDPR, data or migration work; the Assignment names an owner for each significant part; Codex is preferred, with write access, for independent parts with a clear contract; the weekly quota snapshots set the pace once per mandate. Instructions only, no hook or router; the effect on real work is not measured yet.
+
 ## 0.3.19
 
 - Fix: `claudecode best confirm-no-extra-usage` waited for ever, with no visible prompt, when it was not run in a terminal. It now needs a terminal, says so at once, shows what to type, gives up after two minutes and records nothing from a piped answer. The billing confirmation itself is unchanged.

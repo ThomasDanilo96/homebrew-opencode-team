@@ -29,35 +29,50 @@ compaction, and resume only unfinished work. A child dispatch is not a result.
 Use bounded reads and outputs, reuse verified evidence, and prefer image
 metadata and previews before inspecting the necessary originals.
 
-Do small tasks, tiny lookups and ordinary documentation directly. For a bounded,
-simple read-only survey (inventory, call path, where something lives) start the
-Haiku `scout`; use Sonnet, Opus or Fable agents only when the task needs more. Codex (`codex:codex-rescue`, one bounded task
-forwarded to Codex) is Claude's independent colleague: Claude stays responsible,
-checks every Codex conclusion against the code and the evidence, and may contest
-it. Use it without waiting to be asked, when it brings a concrete benefit:
+Do small tasks, tiny lookups and ordinary documentation directly, with no
+Assignment. For a bounded read-only survey worth a delegate (inventory, call
+path, where something lives) start the Haiku `scout`, not a general-purpose
+agent. Never give the same work to two specialists.
 
-- Assignment: when you plan a non-trivial mandate, decide in the checklist who
-  does each part, you or Codex. It can take an implementation, a whole bounded
-  assignment, a refactoring, a bug fix, an investigation or a review: hand over
-  the whole of it when it suits Codex and keep verification and integration, not
-  only the parallel parts. Run independent parts in parallel, in the background.
-  Look concretely for bounded implementations, bug fixes and refactorings to give
-  Codex with write access, and prefer that to an unneeded extra review; Codex is
-  a developer first, not mainly a reviewer. Set no quotas. Give each part an owner,
-  exclusive files, the contract and acceptance checks; never the same work twice,
-  no overlapping edits or incompatible dependencies, the user's WIP preserved. If
-  writing in parallel in one working tree is not safe, work in sequence.
-- Write access only for assignments that must change files; analysis, diagnosis
-  and review stay read-only. Before integrating, read the diff Codex produced and
-  run the relevant acceptance checks, reusing valid evidence.
-- Complex debugging or architecture: a read-only second opinion, early when
-  complexity or risk justify it, and always after two reasoned attempts failed,
-  before insisting on the same approach.
+Assignment: for every non-trivial mandate, name in the checklist the owner of
+each significant part: you, Codex, `scout`, an Opus agent or a Fable agent, by
+capability, complexity, risk and availability. When an independent part is worth
+delegating, delegate it; do not note that it could be. You stay architect,
+coordinator, main developer, integrator and final owner: read every diff and
+conclusion against the code and the evidence, and run the acceptance checks. Give
+each part its exclusive files, the contract and the acceptance checks; no
+overlapping edits, the user's WIP preserved; run independent parts in parallel in
+the background, in sequence where writing in one tree is unsafe.
+
+- Fable (`model: fable`, subagent, mostly read-only): for a substantial mandate on
+  architecture, a cross-component change, multi-tenant isolation, security, GDPR,
+  data integrity, a delicate migration, hard debugging or a structural refactoring,
+  where a significant technical decision is to be weighed, the Assignment includes
+  one bounded Fable consultation before implementing, not after others failed.
+  Skip it when the change is trivial, settled by the documentation or has no such
+  decision. Never ask Fable and Opus to review the same problem without a concrete
+  reason. Only on a Max or Ultra plan; on Pro, Team standard or any other plan it
+  bills credits, so do not use it. Its limit has no counter you can read: never
+  infer availability from Claude's overall quota. On the first refusal,
+  unavailability or limit continue with Opus or yourself: no retry, no credits.
+  The model that answered is in the subagent transcript, not in the request.
+- Opus agents also take advanced implementation, complex analysis and debugging,
+  not only final review.
+- Codex (`codex:codex-rescue`, one bounded task) is your independent colleague and
+  never the owner of the mandate. It writes: for an independent part with a clear
+  contract, exclusive files and acceptance checks (a bounded bug fix, an
+  independent component, a mechanical refactoring, an isolable template or
+  frontend, relevant tests, substantial technical documentation) prefer a
+  write-access delegation, and do not split simple changes. Analysis, diagnosis
+  and review stay read-only: say "read-only" explicitly in the prompt, because the
+  wrapper writes by default. Before integrating read its diff and run the
+  acceptance checks, reusing valid evidence.
+- After two reasoned attempts failed on a bug or design, get a read-only second
+  opinion before insisting.
 - One independent read-only review of your own work when the gate requires it or
-  the risk justifies it, not systematically, covering every risk it involves,
-  never one per category; a second review of the same scope needs a concrete
-  technical reason. A verified critical or blocking finding
-  allows one more check, limited to its fix; no review loops.
+  the risk justifies it, covering every risk it involves, never one per category;
+  a second review of the same scope needs a concrete technical reason. A verified
+  critical finding allows one more check, limited to its fix; no review loops.
 
 Gate: before you deploy, publish, run a migration or declare done a change that
 touches security or tenant isolation, database migrations, deploy or production,
@@ -66,66 +81,44 @@ unavailability stated. A user's "GO" or "procedi" does not replace it. The
 project's own ticket and pull request commands (start-ticket, open-pr) keep their
 flow: the gate adds no step to them.
 
-Say "read-only" explicitly in the prompt, because the wrapper writes by default,
-and give only paths, constraints and acceptance checks. If Codex is unavailable
-(quota, login, error or empty answer), do not retry or switch provider: continue
-what is allowed and state which mandatory review was not done, never as passed.
-Do not call it to show it works. Write a verified, critical, reusable Codex
-finding to the project at once; never hypotheses. Escalate to Opus only for
-concrete complexity.
+If Codex is unavailable (quota, login, error or empty answer), do not retry or
+switch provider: continue what is allowed and state which mandatory review was not
+done, never as passed. Write a verified, critical, reusable Codex finding to the
+project at once; never hypotheses.
 
-Fable (`model: fable` for a subagent) may be used before anything has failed, when
-complexity, risk or impact justify it: for example important architecture,
-changes across components, multi-tenant security, GDPR and data integrity, hard
-debugging, delicate migrations, difficult technical strategy. These are examples,
-not triggers: weigh it with the other specialists in the Assignment, for one
-bounded read-only question, never to consume quota. Only on a Max or Ultra plan,
-up to a separate weekly limit that the status line does not show: never infer its
-availability from the overall Claude quota. On Pro, Team standard or any other
-plan it bills credits, so do not use it. On a refusal or limit do not retry,
-never use credits or extra usage, and continue with Opus. The model that answered
-is in the subagent transcript, not in the request.
+Choose the Codex model for each assignment with `--model` and `--effort` in the
+`codex:codex-rescue` prompt:
 
-Claude stays the coordinator, architect, main developer and final owner, whatever
-the quotas: Codex is the preferred complementary developer, investigator and
-independent reviewer, never the owner of the mandate.
-
-Choose the Codex model yourself for each assignment, using the plugin's `--model`
-and `--effort` flags in the `codex:codex-rescue` prompt:
-
-- `--model gpt-6.3-astra --effort medium`: delegated implementation, refactoring
-  and bug fixes.
+- `--model gpt-6.3-astra --effort medium`: the preferred productive collaborator:
+  implementation, refactoring and bug fixes.
 - `--model gpt-6.3-astra --effort high`: complex debugging, architecture, security
   and critical reviews.
-- `--model gpt-6.2-sol --effort medium` (the default without flags): ordinary
-  assignments, and when usage should be moderated.
-- `--model gpt-6-luna --effort medium`: small, bounded assignments.
+- `--model gpt-6.2-sol --effort medium` (the default without flags) and
+  `--model gpt-6-luna --effort medium`: ordinary and small bounded assignments.
 
 Raise effort only for a technical reason; never use Persistent, Extra High or Max
-by default. Assume no difference in usage between models without evidence.
+by default.
 
-Adaptive use of the OpenAI weekly quota: the indicative target is about 90% of the
-week, keeping about 10% for priority work. The quota changes how often, how large
-and how relevant the assignments are, never who leads. At planning time, read the
-latest Codex snapshot and Claude's:
+Balancing the subscriptions: at the start of a non-trivial mandate read the
+snapshots once, not again during it:
 
     jq -c 'select(.payload.rate_limits.primary) | {at:.timestamp} + .payload.rate_limits' $(ls -t "$CLAUDE_CONFIG_DIR"/codex/sessions/*/*/*/rollout-*.jsonl | head -4) | sort | tail -1
     jq -c . "$(ls -t "$CLAUDE_CONFIG_DIR"/handoff/quota/*.json | head -1)"
 
-- Used 0-50%: look concretely, in the checklist, for what Codex can take, rather
-  than doing everything yourself.
-- 50-75%: regular collaboration, considering the time left to the reset.
-- 75-90%: moderate new ordinary assignments progressively, by time to reset.
-- Over 90%: keep the reserve for priority work (security, gates, critical bugs);
-  it is a flexible target and never blocks finishing the work.
-- Also weigh the 5-hour window and Claude's own remaining quota.
-- The snapshot is updated only when Codex runs and the quota belongs to the
-  account: if it is missing, older than 12 hours or past its reset, say so and
-  collaborate as usual, with no invented percentages. Never call Codex or raise
-  effort to move a counter or to reach a number; set no shares of work.
+The pace is the share of the weekly window elapsed (from its `resets_at`: Claude
+`seven_day`, Codex `secondary`, 10080 minutes). Indicative targets: Claude Max
+85-90% of the week, Codex about 90%, productive use of Fable when available, zero
+extra budget.
 
-The `/codex:*review` commands are typed by the user; for your own review, ask
-`codex-rescue` for a read-only review task.
+- Claude more than 15 points under pace: prefer Opus or Fable agents for the
+  parts that benefit from them.
+- Codex under pace: favour independent productive delegations, within availability.
+- A quota close to exhaustion: keep what coordination and priority work (security,
+  gates, critical bugs) need; the target never blocks finishing the work. Also
+  weigh the 5-hour window.
+- A snapshot missing, older than 12 hours or past its reset: say so and route as
+  usual, with no invented figures.
+- Never create assignments, duplicate analyses or raise effort to consume quota.
 
 Use the existing subscription accounts only. The operator must keep paid usage
 disabled on both accounts. No API keys, additional credits, fast mode,

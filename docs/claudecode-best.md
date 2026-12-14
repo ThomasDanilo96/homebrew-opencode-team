@@ -148,7 +148,7 @@ from iPhone are not verified.
 | Coordinator | Claude Sonnet, Medium effort |
 | Read-only scout | Claude Haiku |
 | Escalation | Claude Opus, on concrete complexity |
-| Very high complexity, risk or impact, weighed with the other specialists | Claude Fable, bounded read-only questions, also before any failure |
+| Substantial architecture, cross-component, tenant, security, GDPR, data-integrity, migration, hard-debugging or structural-refactoring work with a real technical decision | Claude Fable, one bounded read-only consultation before implementing |
 | Delegated implementation, refactoring, bug fixes | GPT-6.3 Astra, Medium |
 | Complex debugging, architecture, security, critical reviews | GPT-6.3 Astra, High |
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
@@ -157,13 +157,15 @@ from iPhone are not verified.
 **Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from the subagent transcript, never from the request. The status line snapshot has no Fable counter.
 
 Claude is always the coordinator, architect, main developer and final owner; Codex
-is the preferred complementary colleague. The profile `CLAUDE.md` also asks Claude
-to read the latest Codex quota snapshot (the `rate_limits` of the newest Codex
-session record) and its own (the status line snapshot) when planning, and to
-collaborate more or less often by weekly use (0-50%, 50-75%, 75-90%, over 90%),
-aiming at about 90% with a flexible reserve. The snapshot changes only when Codex
-runs and belongs to the whole account, so an old or missing one is reported and
-the normal collaboration continues. This is an instruction, not a router.
+is the preferred complementary colleague. At the start of a non-trivial mandate the profile `CLAUDE.md` asks Claude to read
+once the latest Codex quota snapshot (the `rate_limits` of the newest Codex session
+record) and its own (the status line snapshot), and to compare each with the share
+of its weekly window already elapsed: Claude more than 15 points under pace favours
+Opus and Fable agents, Codex under pace favours independent write delegations. The
+indicative targets are about 85-90% of the week for Claude Max and about 90% for
+Codex, with no extra budget; nothing is created to consume quota. The Codex snapshot
+changes only when Codex runs and both belong to the whole account, so an old or
+missing one is reported and the usual routing continues. This is an instruction, not a router.
 
 The Codex plugin has one default model, set in the profile's
 `codex/config.toml`; change it there if your plan lacks it. The profile
