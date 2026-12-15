@@ -19,9 +19,10 @@ prodotti separati. Non condividono configurazione né credenziali.
 - `CLAUDE.md`: istruzioni del profilo (standard BEST); `settings.json`, `codex.toml`, `statusline.sh`.
 - `project.mjs`: passa al CLI, come testo semplice, `AGENTS.md`, `CLAUDE.md`, i comandi e gli agenti locali (cartella `.claude` del progetto); impostazioni, hook e permessi del progetto non vengono mai caricati.
 - `consolidate.mjs`: hook `Stop` che chiede una volta di documentare un comando di verifica riuscito e non documentato; nessuna richiesta al modello.
+- `model-guard.mjs`: hook `PostToolUse` sul tool `Agent`: se il modello risolto (`resolvedModel`, presente già al lancio) non è la famiglia richiesta (alias nella chiamata o `model` del file dell'agente) aggiunge un avviso; non blocca, non ritenta, nessuna richiesta al modello.
 - `docdrift.mjs`: elenca i percorsi citati nei documenti che non esistono più (sola lettura, nessun modello).
 - `handoff.mjs` e `handoff-remoto/`: AI Handoff a zero token (hook `UserPromptExpansion` e plugin remoto).
-- `skills/project-documentation`, `agents/scout.md`.
+- `skills/project-documentation`, `agents/scout.md` (Haiku) e `agents/strategist.md` (Fable, sola lettura: `Read, Grep, Glob`; il launcher lo nega fuori da Max con `--disallowedTools`).
 
 Il manuale utente è `docs/claudecode-best.md`.
 

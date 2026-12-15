@@ -66,6 +66,8 @@ handoff() { echo '{"session_id":"00000000-smoke","prompt":"/handoff '"$1"'","tra
 check 'handoff hook' jq -e '.decision == "block" and (.reason | startswith("AI Handoff"))' <<<"$(handoff '')"
 check 'handoff hook, remoto' jq -e '(.decision // "none") == "none" and (.hookSpecificOutput.additionalContext | startswith("AI Handoff"))' <<<"$(handoff remoto)"
 check 'consolidation hook' jq -e '[.hooks.Stop[].hooks[].command | select(contains("claudecode/best/handoff/consolidate.mjs"))] | length == 1' "$profile/settings.json"
+check 'model guard hook' jq -e '[.hooks.PostToolUse[] | select(.matcher == "Agent") | .hooks[].command | select(contains("claudecode/best/handoff/model-guard.mjs"))] | length == 1' "$profile/settings.json"
+check 'strategist agent installed' test -f "$profile/agents/strategist.md"
 "$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi
 check 'sign-in required' grep -q 'sign-in required' <<<"$out"

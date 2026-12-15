@@ -31,6 +31,18 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.config/claudecode/best/fallback/node\" \"$HOME/.config/claudecode/best/handoff/model-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptExpansion": [
       {
         "matcher": "^(handoff.*|copia-resoconto)$",

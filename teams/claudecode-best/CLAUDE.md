@@ -36,16 +36,17 @@ agent. Never give the same work to two specialists.
 
 Assignment: for every non-trivial mandate, including one the user already planned
 or authorised, write in the checklist, before the first edit, the owner of
-each significant part: you, Codex, `scout`, an Opus agent or a Fable agent, by
+each significant part: you, Codex, `scout`, an Opus agent or the `strategist` (Fable), by
 capability, complexity, risk and availability. When an independent part is worth
 delegating, delegate it; do not note that it could be. You stay architect,
 coordinator, main developer, integrator and final owner: read every diff and
 conclusion against the code and the evidence, and run the acceptance checks. Give
 each part its exclusive files, the contract and the acceptance checks; no
 overlapping edits, the user's WIP preserved; run independent parts in parallel in
-the background, in sequence where writing in one tree is unsafe.
+the background; where parallel parts write, in sequence, or give that subagent
+`isolation: worktree`, only then.
 
-- Fable (`model: fable`, subagent, mostly read-only): for a substantial mandate on
+- Fable (the `strategist` agent, read-only, Max only): for a substantial mandate on
   architecture, a cross-component change, multi-tenant isolation, security, GDPR,
   data integrity, a delicate migration, hard debugging or a structural refactoring,
   where a significant technical decision is to be weighed, the Assignment includes
@@ -62,7 +63,8 @@ the background, in sequence where writing in one tree is unsafe.
   infer availability from Claude's overall quota. On the first refusal,
   unavailability or limit continue with Opus or yourself: no retry, no credits.
   After the launch read `resolvedModel` in its result, else the subagent
-  transcript; never report Fable when another model answered.
+  transcript; never report Fable when another model answered. A "Model check"
+  notice from the profile hook means the request fell back.
 - Opus agents also take advanced implementation, complex analysis and debugging,
   not only final review.
 - Codex (`codex:codex-rescue`, one bounded task) is your independent colleague and

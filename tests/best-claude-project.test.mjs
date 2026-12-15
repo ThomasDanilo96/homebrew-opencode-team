@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { reminder } from '../teams/claudecode-best/consolidate.mjs';
+import { discrepancy } from '../teams/claudecode-best/model-guard.mjs';
 import { drift } from '../teams/claudecode-best/docdrift.mjs';
 import { closure, rereads } from '../teams/claudecode-best/handoff.mjs';
 import { prepare, sanitize } from '../teams/claudecode-best/project.mjs';
@@ -170,6 +171,16 @@ printf '%s\\n' "$@"
   assert.equal(launch('--model=fable', '-p', 'x').status, 2);
   assert.equal(launch('-p', 'parla di fable').status, 0, 'a prompt is not a model request');
   assert.equal(launch('--model', 'opus', '-p', 'x').status, 0);
+  // The Fable agent exists for Max only; the option goes first and leaves the prompt alone.
+  const pro = launch('-p', 'ciao').stdout.trim().split('\n');
+  assert.deepEqual(pro.slice(0, 3), ['--disallowedTools', 'Agent(strategist)', '--setting-sources']);
+  assert.deepEqual(pro.slice(-2), ['-p', 'ciao']);
+  write(path.join(home, 'plan'), 'team');
+  assert.match(launch('-p', 'ciao').stdout, /^Agent\(strategist\)$/m, 'Team standard seats are not Max');
+  write(path.join(home, 'plan'), 'free');
+  assert.equal(launch('-p', 'ciao').status, 1, 'an unrecognised plan does not start');
+  write(path.join(home, 'plan'), 'max');
+  assert.doesNotMatch(launch('-p', 'ciao').stdout, /disallowedTools|strategist/, 'Max keeps the strategist');
   fs.rmSync(path.join(home, 'plan'));
   // The confirmation is typed in a terminal: with a pipe it ends at once with a message, and a piped yes records nothing.
   const marker = path.join(profile, 'no-extra-usage-confirmed');
@@ -244,6 +255,48 @@ test('the drift check lists only repository paths the documents cite and no long
   const dir = repository('drift', { 'src/a.py': 'x', 'AGENTS.md': 'Vedi `src/a.py`, `src/gone.py`, `openai/gpt` e `/etc/passwd`.',
     'docs/README.md': 'Vedi `src/a.py:12` e `docs/dev/` e `.venv/bin/python`.' });
   assert.deepEqual(drift(dir), ['AGENTS.md: src/gone.py', 'docs/README.md: docs/dev/']);
+});
+
+test('the strategist is a read-only Fable agent with an explicit allowlist', () => {
+  const text = fs.readFileSync(path.join(root, 'teams/claudecode-best/agents/strategist.md'), 'utf8');
+  const head = Object.fromEntries(text.split(/^---\s*$/m)[1].trim().split('\n').map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()]));
+  assert.equal(head.name, 'strategist');
+  assert.equal(head.model, 'fable');
+  assert.equal(head.tools, 'Read, Grep, Glob', 'nothing that runs or writes');
+  assert.equal(head.maxTurns, undefined, 'no arbitrary turn limit');
+});
+
+test('the model guard reports a fallback from the resolved model and is silent when it cannot tell', () => {
+  const profile = path.join(temp, 'guard-profile');
+  write(path.join(profile, 'agents/strategist.md'), '---\nname: strategist\nmodel: fable\ntools: Read\n---\ncorpo');
+  write(path.join(profile, 'agents/plain.md'), '---\nname: plain\n---\ncorpo');
+  const event = (input, response) => ({ tool_name: 'Agent', tool_input: input, tool_response: response });
+  const sonnet = { status: 'async_launched', resolvedModel: 'claude-sonnet-5-5' };
+  const fable = { status: 'async_launched', resolvedModel: 'claude-fable-5-2' };
+  assert.match(discrepancy(event({ model: 'fable', subagent_type: 'general-purpose' }, sonnet), profile), /"fable".*claude-sonnet-5-5.*do not retry/s, 'an alias asked and not obtained');
+  assert.equal(discrepancy(event({ model: 'fable' }, fable), profile), '', 'an alias is compared with the family, not with an id');
+  assert.match(discrepancy(event({ subagent_type: 'strategist' }, sonnet), profile), /"fable"/, 'the model of the agent file counts');
+  assert.equal(discrepancy(event({ subagent_type: 'strategist' }, fable), profile), '');
+  assert.equal(discrepancy(event({ model: 'opus', subagent_type: 'strategist' }, { resolvedModel: 'claude-opus-5-5' }), profile), '', 'the call overrides the file');
+  assert.equal(discrepancy(event({ subagent_type: 'strategist' }, { status: 'async_launched' }), profile), '', 'no resolved model: no claim');
+  assert.equal(discrepancy(event({ subagent_type: 'strategist' }, undefined), profile), '');
+  assert.equal(discrepancy(event({ subagent_type: 'plain' }, sonnet), profile), '', 'no model asked');
+  assert.equal(discrepancy(event({ subagent_type: 'codex:codex-rescue' }, sonnet), profile), '', 'an agent that is not a profile file');
+  assert.equal(discrepancy(event({ subagent_type: '../guard-profile/agents/strategist' }, sonnet), profile), '', 'no path from the agent name');
+  assert.equal(discrepancy(event({ model: 'claude-opus-5-5' }, sonnet), profile), '', 'a full id is not an alias');
+  assert.equal(discrepancy(event({ model: 'inherit' }, sonnet), profile), '');
+  assert.equal(discrepancy(undefined, profile), '');
+  const run = input => spawnSync(process.execPath, [path.join(root, 'teams/claudecode-best/model-guard.mjs')],
+    { input, encoding: 'utf8', env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: profile } });
+  const hooked = run(JSON.stringify(event({ subagent_type: 'strategist' }, sonnet)));
+  assert.equal(hooked.status, 0);
+  const output = JSON.parse(hooked.stdout).hookSpecificOutput;
+  assert.equal(output.hookEventName, 'PostToolUse');
+  assert.match(output.additionalContext, /claude-sonnet-5-5/);
+  for (const input of ['', 'not json', JSON.stringify(event({ subagent_type: 'strategist' }, fable))]) {
+    const quiet = run(input);
+    assert.deepEqual([quiet.status, quiet.stdout], [0, ''], 'nothing to say, nothing in the way');
+  }
 });
 
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
