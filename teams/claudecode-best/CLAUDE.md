@@ -34,7 +34,8 @@ Assignment. For a bounded read-only survey worth a delegate (inventory, call
 path, where something lives) start the Haiku `scout`, not a general-purpose
 agent. Never give the same work to two specialists.
 
-Assignment: for every non-trivial mandate, name in the checklist the owner of
+Assignment: for every non-trivial mandate, including one the user already planned
+or authorised, write in the checklist, before the first edit, the owner of
 each significant part: you, Codex, `scout`, an Opus agent or a Fable agent, by
 capability, complexity, risk and availability. When an independent part is worth
 delegating, delegate it; do not note that it could be. You stay architect,
@@ -48,14 +49,20 @@ the background, in sequence where writing in one tree is unsafe.
   architecture, a cross-component change, multi-tenant isolation, security, GDPR,
   data integrity, a delicate migration, hard debugging or a structural refactoring,
   where a significant technical decision is to be weighed, the Assignment includes
-  one bounded Fable consultation before implementing, not after others failed.
-  Skip it when the change is trivial, settled by the documentation or has no such
-  decision. Never ask Fable and Opus to review the same problem without a concrete
+  one bounded Fable consultation before implementing, not after others failed,
+  while significant technical decisions remain open. A mandate the user already
+  planned or authorised, or a Codex review they asked for, neither exempts the
+  Assignment nor replaces this consultation, and approved decisions stay as they
+  are. Skip it only when the change is trivial or every such decision is already
+  settled, naming in one line of the Assignment what settled each (document or
+  user decision); do not repeat a consultation already made on the same scope.
+  Never ask Fable and Opus to review the same problem without a concrete
   reason. Only on a Max or Ultra plan; on Pro, Team standard or any other plan it
   bills credits, so do not use it. Its limit has no counter you can read: never
   infer availability from Claude's overall quota. On the first refusal,
   unavailability or limit continue with Opus or yourself: no retry, no credits.
-  The model that answered is in the subagent transcript, not in the request.
+  After the launch read `resolvedModel` in its result, else the subagent
+  transcript; never report Fable when another model answered.
 - Opus agents also take advanced implementation, complex analysis and debugging,
   not only final review.
 - Codex (`codex:codex-rescue`, one bounded task) is your independent colleague and

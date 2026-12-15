@@ -154,7 +154,7 @@ from iPhone are not verified.
 | Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
 | Small bounded assignments | GPT-6 Luna, Medium |
 
-**Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from the subagent transcript, never from the request. The status line snapshot has no Fable counter.
+**Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from `resolvedModel` in the launch result, else from the subagent transcript, never from the request (a Fable launch on 2.1.341 resolved to Sonnet without any error). The status line snapshot has no Fable counter.
 
 Claude is always the coordinator, architect, main developer and final owner; Codex
 is the preferred complementary colleague. At the start of a non-trivial mandate the profile `CLAUDE.md` asks Claude to read
@@ -324,6 +324,7 @@ names, are not checked.
 Claude Code's own compaction keeps the current mandate: in real-model trials with
 a revoked authorization, a replaced command and a file-naming rule, sessions with
 and without an extra restoring hook behaved the same, so the product adds none.
+The profile `CLAUDE.md` is re-attached as an `instructions` attachment after every `compact_boundary` (checked on the 15 December GIAFFATTO session), so the routing rules are not lost: the summaries simply omit what was never done.
 
 ## AI Handoff
 
