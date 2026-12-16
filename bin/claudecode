@@ -119,11 +119,16 @@ case "${1:-}" in
       if context=$("$CLAUDE_CONFIG_DIR/fallback/node" "$root/teams/claudecode-best/project.mjs" "$CLAUDE_CONFIG_DIR/state/project"); then
         { read -r plugin_dir || true; read -r instructions || true; } <<<"$context"
         [[ -z ${plugin_dir:-} ]] || project+=(--plugin-dir "$plugin_dir")
-        [[ -z ${instructions:-} || $instruct == 0 ]] || project+=(--append-system-prompt-file "$instructions")
+        # Only one --append-system-prompt-file takes effect (the last) and so does one
+        # --append-system-prompt: the orchestration policy owns the file, the repository text the other.
+        [[ -z ${instructions:-} || $instruct == 0 ]] || project+=(--append-system-prompt "$(<"$instructions")")
       else
         echo 'BEST: project files could not be prepared; starting without them.' >&2
       fi
-    fi ;;
+    fi
+    # The coordinator's orchestration policy goes to the main session only: the system prompt
+    # is not sent to subagents, CLAUDE.md is.
+    [[ ! -f $CLAUDE_CONFIG_DIR/orchestration.md ]] || project+=(--append-system-prompt-file "$CLAUDE_CONFIG_DIR/orchestration.md") ;;
 esac
 # MONARCH start screen: only a new interactive session, on a terminal, after every check.
 if [[ $banner == 1 && -t 0 && -t 1 ]]; then

@@ -139,7 +139,7 @@ test('directory symlinks are not followed', () => {
 
 test('the launcher keeps its protections and adds only the filtered snapshot', () => {
   const home = path.join(temp, 'home'), profile = path.join(home, '.config/claudecode/best');
-  for (const file of ['settings.json', 'CLAUDE.md', 'codex/config.toml', 'no-extra-usage-confirmed']) write(path.join(profile, file), '{}');
+  for (const file of ['settings.json', 'CLAUDE.md', 'orchestration.md', 'codex/config.toml', 'no-extra-usage-confirmed']) write(path.join(profile, file), '{}');
   fs.mkdirSync(path.join(profile, 'fallback'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(profile, 'fallback/node'));
   write(path.join(home, '.local/bin/claude'), `#!/bin/bash
@@ -157,11 +157,15 @@ printf '%s\\n' "$@"
   const args = started.stdout.trim().split('\n');
   assert.deepEqual(args.slice(0, 3), ['--setting-sources', 'user', '--settings']);
   assert.deepEqual(args.filter(arg => arg.startsWith('--')),
-    ['--setting-sources', '--settings', '--plugin-dir', '--append-system-prompt-file']);
+    ['--setting-sources', '--settings', '--plugin-dir', '--append-system-prompt', '--append-system-prompt-file']);
+  assert.equal(args[args.indexOf('--append-system-prompt-file') + 1], path.join(profile, 'orchestration.md'));
   assert.deepEqual(args.slice(-2), ['-p', 'ciao']);
   assert.doesNotMatch(launch('--safe-mode').stdout, /plugin-dir/);
   assert.match(launch('-p', 'spiega --bare e --append-system-prompt').stdout, /plugin-dir[\s\S]*append-system-prompt-file/);
-  assert.doesNotMatch(launch('--append-system-prompt', 'x').stdout, /append-system-prompt-file/);
+  // The repository text yields to the user's own flag; the orchestration policy, a file, stays.
+  const own = launch('--append-system-prompt', 'x').stdout;
+  assert.equal(own.split('\n').filter(arg => arg === '--append-system-prompt').length, 1);
+  assert.match(own, /^--append-system-prompt-file$/m);
   assert.match(launch('rc').stdout, /^--remote-control$/m);
   assert.equal(launch('--setting-sources=project').status, 2);
   assert.equal(launch('--dangerously-skip-permissions').status, 2);
@@ -300,3 +304,15 @@ test('the model guard reports a fallback from the resolved model and is silent w
 });
 
 test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+test('the orchestration policy lives in one file that only the coordinator receives', () => {
+  const dir = path.join(root, 'teams/claudecode-best');
+  const policy = fs.readFileSync(path.join(dir, 'orchestration.md'), 'utf8'), standard = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
+  for (const rule of ['Assignment:', '`strategist`', 'model: "fable"', 'gpt-6.3-astra', 'seven_day', 'isolation: worktree', 'resolvedModel'])
+    assert.ok(policy.includes(rule) && !standard.includes(rule), `${rule}: one owner, the policy`);
+  assert.match(policy, /Max or Ultra plans only/);
+  assert.match(policy, /neither as `strategist` nor through `general-purpose`/, 'Fable stays off other plans on both paths');
+  assert.doesNotMatch(policy, /one bounded consultation|at least one|minimum/i, 'no cap and no quota of consultations');
+  assert.match(standard, /Gate:/, 'the gate stays where every specialist reads it');
+  assert.match(standard, /No API keys, additional credits, fast mode/, 'the billing rules stay in the shared standard');
+});
