@@ -99,7 +99,7 @@ result.permissions.disableBypassPermissionsMode = product.permissions.disableByp
 // Product hooks are replaced; the user's own hooks on the same events are kept.
 for (const [event, entries] of Object.entries(product.hooks)) {
   const others = (user.hooks?.[event] ?? []).flatMap(group => {
-    const own = (group.hooks ?? []).filter(hook => !/claudecode\/best\/handoff\/(handoff|consolidate|model-guard)\.mjs/.test(hook.command ?? ''));
+    const own = (group.hooks ?? []).filter(hook => !/claudecode\/best\/handoff\/(handoff|consolidate|model-guard|pace)\.mjs/.test(hook.command ?? ''));
     return own.length ? [{ ...group, hooks: own }] : [];
   });
   result.hooks[event] = [...others, ...entries];
@@ -180,9 +180,9 @@ setup() {
   cp "$src/CLAUDE.md" "$profile/CLAUDE.md"
   cp "$src/CLAUDE.md" "$profile/.installed-CLAUDE.md"
   cp "$src/orchestration.md" "$profile/orchestration.md"
-  cp "$src/agents/scout.md" "$src/agents/strategist.md" "$profile/agents/"
+  cp "$src/agents/scout.md" "$src/agents/strategist.md" "$src/agents/builder.md" "$profile/agents/"
   cp "$src/statusline.sh" "$profile/statusline.sh"
-  cp "$src/handoff.mjs" "$src/consolidate.mjs" "$src/model-guard.mjs" "$src/docdrift.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
+  cp "$src/handoff.mjs" "$src/consolidate.mjs" "$src/model-guard.mjs" "$src/pace.mjs" "$src/docdrift.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
   CLAUDE_CONFIG_DIR="$profile" node "$profile/handoff/handoff.mjs" --install-commands
   merge_codex
   merge_settings
@@ -282,7 +282,7 @@ uninstall() {
   if [[ -f $profile/settings.json ]]; then
     jq 'del(.statusLine) | if .hooks then
           .hooks |= with_entries(.value |= map(
-            .hooks |= map(select((.command // "") | test("claudecode/best/handoff/(handoff|consolidate|model-guard)\\.mjs") | not))
+            .hooks |= map(select((.command // "") | test("claudecode/best/handoff/(handoff|consolidate|model-guard|pace)\\.mjs") | not))
             | select(.hooks | length > 0)))
         else . end' "$profile/settings.json" >"$profile/settings.json.new"
     mv "$profile/settings.json.new" "$profile/settings.json"
@@ -295,8 +295,8 @@ uninstall() {
     ! grep -qs 'AI Handoff non disponibile' "$name" || rm -f "$name"
   done
   rm -f "$profile/CLAUDE.md" "$profile/.installed-CLAUDE.md" "$profile/orchestration.md" "$profile/.installed-mcp" \
-    "$profile/agents/scout.md" "$profile/agents/strategist.md" "$profile/statusline.sh" "$profile/.installed-version" \
-    "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/model-guard.mjs" "$profile/handoff/docdrift.mjs" "$profile/handoff/report.mjs"
+    "$profile/agents/scout.md" "$profile/agents/strategist.md" "$profile/agents/builder.md" "$profile/statusline.sh" "$profile/.installed-version" \
+    "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/model-guard.mjs" "$profile/handoff/pace.mjs" "$profile/handoff/docdrift.mjs" "$profile/handoff/report.mjs"
   rm -rf "${profile:?}/handoff/remoto-plugin" "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
   desktop disable
   echo "Removed ClaudeCode BEST components. Your logins and sessions remain in $profile."

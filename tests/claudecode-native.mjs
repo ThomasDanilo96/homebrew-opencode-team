@@ -82,7 +82,7 @@ try {
   delete settings.forceLoginMethod;
   delete settings.statusLine;
   write(path.join(profile, 'settings.json'), JSON.stringify(settings));
-  write(path.join(profile, 'agents/scout.md'), fs.readFileSync(path.join(source, 'agents/scout.md'), 'utf8'));
+  for (const agent of ['scout', 'builder']) write(path.join(profile, `agents/${agent}.md`), fs.readFileSync(path.join(source, `agents/${agent}.md`), 'utf8'));
   fs.mkdirSync(path.join(profile, 'fallback'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(profile, 'fallback/node'));
   write(path.join(repo, 'AGENTS.md'), 'ISTRUZIONE-PROGETTO');
@@ -100,12 +100,19 @@ try {
   assert.ok(!fs.existsSync(path.join(temp, 'hostile-hook')), 'project settings were loaded');
   passed('project instructions, command and agent load; project hook does not');
 
-  for (const [agent, expected] of [['progetto:revisore', /opus/], ['scout', /haiku/]]) {
+  for (const [agent, expected] of [['progetto:revisore', /opus/], ['scout', /haiku/], ['builder', /fable/]]) {
     delegate = agent;
     await run('delega');
     const child = requests.find((body, index) => index > 0 && JSON.stringify(body.messages[0]).includes('DELEGATO'));
     assert.match(child?.model ?? 'nessuna richiesta del subagente', expected);
     passed(`${agent} requests model ${child.model}`);
+    if (agent === 'builder') {
+      const tools = (child.tools ?? []).map(tool => tool.name).sort();
+      // This build serves Glob and Grep through Bash, so they may be absent; nothing outside the allowlist may appear.
+      assert.ok(['Bash', 'Edit', 'Read', 'Write'].every(name => tools.includes(name)) && tools.every(name => ['Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Write'].includes(name)),
+        `the builder gets its allowlist and no Agent tool, got ${tools}`);
+      passed('builder tools: Read, Grep, Glob, Edit, Write, Bash');
+    }
   }
 
   // Hostile repository: the same files, loaded natively and through the launcher.

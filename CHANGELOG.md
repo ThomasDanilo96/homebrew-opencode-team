@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `builder` agent (Fable, `Read, Grep, Glob, Edit, Write, Bash`) replaces starting Fable through `general-purpose`; the launcher denies it, like `strategist`, on every plan but Max.
+- The routing instructions use one table of who owns which part; Codex write sandbox and failed delegations are described.
+- `pace.mjs` hook: one line with the weekly pace of Claude and Codex from the snapshots on disk, at session start and when it changes.
+
 ## 0.3.20
 
 - Start screen (MONARCH EDITION): about 4.5 seconds of animated terminal output on a new interactive session, with a portrait (a data file apart from the code, replaceable, or your own in the profile), the title, ARISE and the seven configured models with their roles. Any key or Ctrl-C skips it; `no-awaken` in the profile or `BEST_NO_AWAKEN=1` switches it off; it is not shown for resume, continue, print mode, subcommands, pipes or `NO_COLOR`. Nothing is passed to the AI.
