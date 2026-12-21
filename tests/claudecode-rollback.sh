@@ -27,11 +27,15 @@ jq '.tui = "default" | .hooks.UserPromptExpansion[0].hooks += [{type:"command",c
 mkdir -p "$profile/projects/p" "$profile/codex" && echo keep >"$profile/projects/p/s.jsonl" && echo keep >"$profile/codex/auth.json"
 
 plugins() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" plugin list --json; }
-no_codex() { plugins | jq -e 'all(.[]; .id != "codex@openai-codex")' && jq -e '.env | has("CODEX_HOME") | not' "$profile/settings.json"; }
+marketplaces() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" plugin marketplace list --json; }
+no_codex() { plugins | jq -e 'all(.[]; .id != "codex@openai-codex")' && marketplaces | jq -e 'all(.[]; .name != "openai-codex")' &&
+  jq -e '.env | has("CODEX_HOME") | not' "$profile/settings.json"; }
 # The migration is exercised only when the previous release installed the plugin.
 had_codex=0
 ! plugins | jq -e 'any(.[]; .id == "codex@openai-codex")' >/dev/null || had_codex=1
 [[ $had_codex == 1 ]] || echo 'NOTE: the previous release has no Codex plugin: its removal is not exercised.'
+[[ $had_codex == 0 ]] || check 'previous release registered the codex marketplace' \
+  jq -e 'any(.[]; .name == "openai-codex")' <<<"$(marketplaces)"
 data="$profile/plugins/data/codex-openai-codex"
 # The previous setup installs the CLI only when PATH has no recent one: stand in for it otherwise.
 mkdir -p "$profile/bin" "$profile/runtime/codex"
@@ -41,8 +45,9 @@ mkdir -p "$data" && echo keep >"$data/job"
 
 upgrade="$("$new" best setup)"
 [[ $had_codex == 0 ]] || check 'upgrade says it removed the codex plugin' grep -q 'Removed the OpenAI Codex plugin' <<<"$upgrade"
+[[ $had_codex == 0 ]] || check 'upgrade says it removed the codex marketplace' grep -q 'Removed the openai-codex plugin marketplace' <<<"$upgrade"
 check 'upgrade keeps the codex plugin data' test -f "$data/job"
-check 'upgrade removes the codex plugin and variable' no_codex
+check 'upgrade removes the codex plugin, marketplace and variable' no_codex
 check 'upgrade removes the codex CLI' no_cli
 check 'upgrade says it removed the codex CLI' grep -q 'Removed the Codex CLI' <<<"$upgrade"
 check 'upgrade keeps the codex folder' test -f "$profile/codex/auth.json"
@@ -64,5 +69,5 @@ check 'previous launcher refuses nothing it did before' test -f "$profile/handof
 
 "$new" best setup >/dev/null
 check 'second upgrade is clean' test "$(hooks | grep -c 'consolidate.mjs')" = 1
-check 'second upgrade removes the codex plugin and variable again' no_codex
+check 'second upgrade removes the codex plugin, marketplace and variable again' no_codex
 echo 'CLAUDECODE ROLLBACK: PASS'

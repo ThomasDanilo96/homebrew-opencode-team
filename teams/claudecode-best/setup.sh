@@ -81,8 +81,11 @@ install_skills() {
 remove_codex_plugin() {
   native plugin list --json | jq -e 'any(.[]; .id == "codex@openai-codex")' >/dev/null || return 0
   # --keep-data: the plugin's job history is the user's. The message only follows a success.
-  native plugin uninstall --scope user --keep-data codex@openai-codex >/dev/null &&
-    echo 'Removed the OpenAI Codex plugin from this profile; its data and the codex/ folder were kept.'
+  native plugin uninstall --scope user --keep-data codex@openai-codex >/dev/null || return 1
+  echo 'Removed the OpenAI Codex plugin from this profile; its data and the codex/ folder were kept.'
+  native plugin marketplace list --json | jq -e 'any(.[]; .name == "openai-codex")' >/dev/null || return 0
+  native plugin marketplace remove openai-codex >/dev/null &&
+    echo 'Removed the openai-codex plugin marketplace.'
 }
 
 # Migration from 0.3.x: the Codex CLI an earlier setup installed leaves the profile.
