@@ -2,7 +2,7 @@
 
 An opinionated, isolated profile for Anthropic's native
 [Claude Code](https://code.claude.com/docs): a Sonnet coordinator, read-only
-Haiku scouting, OpenAI Codex through its official plugin, selected skills and
+Haiku scouting, selected skills and
 MCP servers, a status line and an offline handoff report. One command:
 `claudecode best`.
 
@@ -19,8 +19,8 @@ xterm.js. Account details are hidden and subscription quotas were left out.
 | --- | --- | --- |
 | Command | `claudecode best` | `opencode-team best` |
 | Runtime | Native Claude Code | OpenCode V2, Team build |
-| Coordinator and workers | Claude Sonnet, Haiku, Codex | OpenAI Sol and Go workers |
-| Accounts | Claude subscription and ChatGPT | OpenAI and OpenCode Go |
+| Coordinator and workers | Claude Sonnet, Haiku, Opus, Fable | OpenAI Sol and Go workers |
+| Accounts | Claude subscription | OpenAI and OpenCode Go |
 | Routing | Written instructions | Quota Governor |
 | Platforms | macOS 26, Apple silicon | macOS arm64, Linux |
 
@@ -32,18 +32,18 @@ credentials and sessions. ClaudeCode BEST has no quota governor.
 - macOS 26 on Apple silicon. Nothing else is qualified; on Linux the formula
   installs OpenCode Team only.
 - Homebrew. The formula brings Git, Node.js 22 and uv; `jq` is part of macOS.
-- A Claude subscription that includes Claude Code, and a ChatGPT plan that
-  includes Codex. Qualification used Claude Pro and Max 5x. The launcher accepts Pro,
-  Max, Team and Enterprise sign-ins; Team and Enterprise were not tested. API keys
-  are not supported.
+- A Claude subscription that includes Claude Code. No other account is needed.
+  Qualification used Claude Pro and Max 5x. The launcher accepts Pro, Max, Team and
+  Enterprise sign-ins; Team and Enterprise were not tested. An Ultra subscription is
+  reported by `claude auth status` as `max`, and is treated as Max. API keys are
+  not supported.
 - Network access during setup.
 
-Which models and how much usage you get depend on your plans. Opus, Fable (Max and Ultra only),
-GPT-6.3 Astra, GPT-6.2 Sol and GPT-6 Luna may not all be available to you.
-Fable is part of Max and Ultra up to a separate weekly limit; on Pro it bills usage
-credits, so keep them off (see `confirm-no-extra-usage`): the instructions then
-forbid it and a request that fails is not retried. A missing Codex login stops the
-launcher; Codex over quota or unavailable is reported and work continues without it.
+Which models and how much usage you get depend on your plan. Opus and Fable (Max
+and Ultra only) may not be available to you. Fable is part of Max and Ultra up to a
+separate weekly limit; on Pro it bills usage credits, so keep them off (see
+`confirm-no-extra-usage`): the instructions then forbid it and a request that fails
+is not retried.
 
 ## Install
 
@@ -59,29 +59,31 @@ any time. It installs, only when missing:
 
 - Claude Code 2.1.341 with Anthropic's native installer (`~/.local/bin/claude`).
   An older native install is refused: run `~/.local/bin/claude update`.
-- Codex CLI 0.177.4 inside the profile, unless a recent `codex` is on `PATH`.
-- Serena 1.7.0, the Playwright Chromium browser, the skills and the Codex plugin
-  1.0.6.
+- Serena 1.7.0, the Playwright Chromium browser and the skills.
+
+Upgrading from 0.3.x, `setup` uninstalls the OpenAI Codex plugin from the profile,
+says so, and removes the `CODEX_HOME` it had added to `settings.json`. The
+`codex/` folder in the profile and the plugin's data (its job history) are yours and
+are kept, as are a Codex CLI
+that an earlier `setup` installed in the profile and the plugin marketplace entry.
 
 ## Sign in and start
 
-Use your own accounts. Credentials are never part of the package.
+Use your own account. Credentials are never part of the package.
 
 ```sh
 claudecode best auth login
-claudecode best codex login          # add --device-auth if you need it
 claudecode best confirm-no-extra-usage
 cd your-project && claudecode best
 ```
 
 `confirm-no-extra-usage` must be run in a terminal: you type `yes` and press Enter
-(it gives up after two minutes, and a piped answer is refused). It asks you to check that Claude usage credits are off and
-that Codex has neither paid credits nor automatic reload. It records your answer;
+(it gives up after two minutes, and a piped answer is refused). It asks you to check that Claude usage credits are off. It records your answer;
 it cannot monitor billing. Signing in again through the launcher clears it.
 
 The launcher also removes API-key and provider variables from the environment,
-requires a claude.ai subscription and a ChatGPT login, keeps fast mode off and
-refuses permission bypass. An in-session `/login`, a plain `codex login`, Desktop
+requires a claude.ai subscription, keeps fast mode off and
+refuses permission bypass. An in-session `/login`, Desktop
 and later billing changes are outside its checks.
 
 ## Update
@@ -94,7 +96,7 @@ claudecode best setup
 
 This also updates OpenCode Team. The launcher reminds you when `setup` is
 pending. Updates keep logins, sessions, memory and your preferences (model,
-language, view, notifications, Codex model). Billing, permission, hook and status
+language, view, notifications). Billing, permission, hook and status
 line settings are reset to the product values. An edited `CLAUDE.md` is saved as
 `CLAUDE.md.backup-*` before being replaced. Your own MCP servers named `serena`
 or `playwright` are left alone.
@@ -109,7 +111,7 @@ claudecode best uninstall
 ```
 
 This removes the components that `setup` added and the Desktop block. Logins,
-sessions, memory, Codex history and handoff reports stay in
+sessions, memory, the `codex/` folder of 0.3.x and handoff reports stay in
 `~/.config/claudecode/best`. Claude Code itself, the Playwright browser cache,
 `~/.impeccable` and the uv cache stay too. `brew uninstall opencode-team` also
 removes OpenCode Team.
@@ -150,51 +152,23 @@ from iPhone are not verified.
 | Advanced implementation, analysis and debugging | Claude Opus, chosen by complexity and capability, not for every delegable part |
 | Open decisions on architecture, cross-component, tenant, security, GDPR, data-integrity, migration or structural-refactoring work, and critical review of a plan | Claude Fable through the read-only `strategist` agent, as many consultations as the decisions need |
 | A bounded part where Fable's capability matters (high-complexity implementation, delicate refactoring, intricate logic, complex bug, circumscribed structural change) | Claude Fable through the `builder` agent (`Read, Grep, Glob, Edit, Write, Bash`): perimeter, files it owns, contract and acceptance checks; Sonnet verifies and integrates |
-| Delegated implementation, refactoring, bug fixes | GPT-6.3 Astra, Medium |
-| Complex debugging, architecture, security, critical reviews | GPT-6.3 Astra, High |
-| Ordinary assignments (default), or to moderate usage | GPT-6.2 Sol, Medium |
-| Small bounded assignments | GPT-6 Luna, Medium |
 
 **Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. The `strategist` agent (`agents/strategist.md`: `model: fable`, tools `Read, Grep, Glob` only, no Bash and no MCP) is the consultation and the `builder` agent (`agents/builder.md`: `model: fable`, tools `Read, Grep, Glob, Edit, Write, Bash`, no `Agent` and no MCP) is the productive Fable path; the launcher denies both with `--disallowedTools 'Agent(strategist)' 'Agent(builder)'` on every plan but Max (an unrecognised plan does not start), and a second `--settings` cannot narrow `availableModels` (the first wins), so that is the only native guard. Starting Fable through `general-purpose` with `model: fable` is no longer the policy and has no native deny on other plans: the instruction and the `--model` check are all that stop it there. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from `resolvedModel` in the launch result, else from the subagent transcript, never from the request (a Fable launch on 2.1.341 resolved to Sonnet without any error). The `PostToolUse` hook `model-guard.mjs` on the `Agent` tool reads it for Claude: Claude Code runs the hook at launch, also for a call that waits, and `tool_response.resolvedModel` is there (verified on 2.1.346 against a loopback API, with and without `fable` in `availableModels`). It compares the family of the alias in the call, else of the `model` in the agent file, with the resolved id, and adds one notice when they differ; with no field, no alias or an agent outside the profile it says nothing. It reports after the fact, never retries, asks no model and prevents no billing. The status line snapshot has no Fable counter.
 
-Claude is always the coordinator, architect, main developer and final owner; Codex
-is the preferred complementary colleague. The orchestration policy (coordinator role, Assignment, a table of who owns which kind of part, Codex models, subscription balance) is one file, `orchestration.md`, which the launcher passes with `--append-system-prompt-file`; the profile `CLAUDE.md` keeps the engineering standard, the security and billing rules, documentation, quality and the gate, which every specialist reads. The project's own agents keep their procedures, tools and models. The weekly pace of both subscriptions reaches the coordinator as one line (`Pace: ...`) from the `pace.mjs` hook (`SessionStart` and `UserPromptSubmit`): it reads the status line quota snapshot and the newest Codex rollout already on disk, compares each with the share of its weekly window elapsed (more than 15 points under pace, on pace, more than 15 over, or 90% used), says it at the start of a session and again only when the picture changes or six hours pass, and reports a snapshot missing, past its reset or older than 12 hours as such. It makes no request and no network call. Codex under pace favours it for the independent productive parts it suits; Claude under pace leaves room for `builder` and Opus. The indicative targets are about 85-90% of the week for Claude Max and about 90% for Codex, with no extra budget; they are not a requirement and nothing is created to consume quota. The Codex snapshot changes only when Codex runs. This is a signal and an instruction, not a router.
+Claude is always the coordinator, architect, main developer and final owner. The orchestration policy (coordinator role, Assignment, a table of who owns which kind of part, subscription balance) is one file, `orchestration.md`, which the launcher passes with `--append-system-prompt-file`; the profile `CLAUDE.md` keeps the engineering standard, the security and billing rules, documentation, quality and the gate, which every specialist reads. The project's own agents keep their procedures, tools and models. The weekly pace of the subscriptions reaches the coordinator as one line (`Pace: ...`) from the `pace.mjs` hook (`SessionStart` and `UserPromptSubmit`): it reads the status line quota snapshot and any Codex rollout left on disk from 0.3.x, compares each with the share of its weekly window elapsed (more than 15 points under pace, on pace, more than 15 over, or 90% used), says it at the start of a session and again only when the picture changes or six hours pass, and reports a snapshot missing, past its reset or older than 12 hours as such. It makes no request and no network call. Claude under pace leaves room for `builder` and Opus. The target is indicative, with no extra budget, and nothing is created to consume quota. This is a signal and an instruction, not a router.
 
-The Codex plugin has one default model, set in the profile's
-`codex/config.toml`; change it there if your plan lacks it. The profile
-`CLAUDE.md` tells Claude when to pass `--model`. This is an instruction, not an
-enforced router. `/codex:rescue`, `/codex:review`,
-`/codex:adversarial-review`, `/codex:status` and `/codex:result` work as in the
-official plugin. Do not enable its review gate.
-
-Claude treats Codex as an independent colleague, not an occasional inspector, by
-instruction only (no hook or router). When it plans a non-trivial mandate it
-decides who does each part: Codex can take an implementation, a whole bounded
-assignment, a refactoring, a bug fix, an investigation or a review, in parallel
-and in the background when the parts are independent, with write access only
-where files must change. Claude reads Codex's diff and runs the acceptance checks
-before integrating. It asks for a read-only second opinion on complex debugging or
-architecture and after two failed reasoned attempts, and requests one read-only
-review of its own work when the gate requires it or the risk justifies it
-(refactoring, security and tenant isolation, migrations, deploy), as a gate before
-deploy, publication, migration or completion; a user's "GO" does not replace it. The project's ticket
-and pull request commands keep their flow. Claude verifies every Codex
-conclusion and remains responsible. Limits found in the installed plugin:
-`codex-rescue` writes unless the prompt says read-only; it cannot call the native
-`/codex:review` commands, so Claude's own review is a read-only task; the plugin
-does not enforce exclusive files in parallel work; write delegations have been used on real
-work (technical documentation, the labels of a form, a status line change) and integrated after
-reading the diff; the job record does not state
-which model ran; an empty answer means Codex was unavailable, not "no findings".
-When Codex is unavailable, the missing mandatory review is reported, never passed.
+**Known gap in 0.4.0:** `orchestration.md`, the profile `CLAUDE.md` and `pace.mjs`
+still name Codex. Codex is no longer installed, so those delegations are not
+available: the policy says to continue without it and to report a mandatory
+review as not done.
 
 ## Start screen
 
 A new interactive session opens with the MONARCH EDITION screen (about 4.5
 seconds): a portrait emerging from the dark with a violet eye, the crown, MONARCH
 EDITION, ARISE, `CLAUDECODE BEST` with the installed version, and THE SHADOW ARMY
-with the seven configured models and their roles. "Configured" does not mean
-that your plan includes them all; availability follows your own plans. Any key
+with the four configured models and their roles. "Configured" does not mean
+that your plan includes them all; availability follows your own plan. Any key
 skips it (that key is consumed, whatever else you typed stays for Claude Code),
 and so does Ctrl-C.
 
@@ -243,8 +217,6 @@ it looks is judged on a real terminal.
 | `redesign-existing-projects` | taste-skill v2.1.0 | improving interfaces | MIT |
 | `impeccable` | skill-v4.13.7 | audit, accessibility, polish | Apache-2.0 |
 | `tdd-workflow`, `verification-loop`, `security-review` | ECC `b92f181` | engineering checks | MIT |
-| Codex plugin | `openai/codex-plugin-cc` 1.0.6 | Codex delegation | Apache-2.0 |
-| Codex CLI | 0.177.4 or later | Codex runtime | Apache-2.0 |
 
 Third-party components are not copied into this repository: `setup` downloads
 them from their publishers at the versions above, with their license files where
@@ -338,8 +310,7 @@ answers with the report, unchanged, in one fenced block, display-only, so no mod
 request is made (the iPhone side is not yet verified). `/handoff remoto` stays as
 an explicit fallback: the hook writes the block to `reports/<session>.remoto.md`
 and a Haiku request repeats it, which costs the whole session context in cache. Pending permission prompts are not recorded, Claude
-quota is the last status line reading, and Codex entries cover only jobs the
-plugin recorded for that session. Identical file reads with no edit in between
+quota is the last status line reading. Identical file reads with no edit in between
 are listed as candidates for redundant work.
 
 ## Rollback
@@ -367,7 +338,6 @@ your choice.
 - The launcher refuses `--model fable` outside a Max plan; a `/model` choice made inside a session, or a `model: fable` passed to another agent, is not intercepted and relies on the instructions. Whether the coordinator assigns, delegates and calls Fable on its own is behaviour, not configuration: the policy, the agents, their tools and the fallback notice are verified, the use is measured in later transcripts. A user's own `--append-system-prompt-file` replaces the orchestration file and their own `--append-system-prompt` replaces the repository text (only the last of each kind takes effect).
 - No token or speed saving is claimed; none has been measured end to end.
 - Sessions of other Claude Code profiles are not migrated.
-- Active subagents and Codex jobs are not shown in the status line.
-- The official Codex transfer does not accept this profile's transcripts.
+- Active subagents are not shown in the status line.
 - An older hand-made `~/.local/bin/claudecode` shadows the Homebrew command;
   remove it to receive updates.

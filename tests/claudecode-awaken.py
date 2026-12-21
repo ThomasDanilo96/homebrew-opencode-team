@@ -6,17 +6,16 @@ import fcntl, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, te
 root = os.path.realpath(os.path.join(os.path.dirname(__file__), '..'))
 home = tempfile.mkdtemp(); profile = home + '/.config/claudecode/best'
 try:
-    for f in ('settings.json', 'CLAUDE.md', 'codex/config.toml', 'no-extra-usage-confirmed'):
+    for f in ('settings.json', 'CLAUDE.md', 'no-extra-usage-confirmed'):
         os.makedirs(os.path.dirname(f'{profile}/{f}'), exist_ok=True); open(f'{profile}/{f}', 'w').write('{}')
     os.makedirs(profile + '/fallback'); os.symlink(shutil.which('node'), profile + '/fallback/node')
-    os.makedirs(profile + '/bin'); os.makedirs(home + '/.local/bin')
-    open(profile + '/bin/codex', 'w').write("#!/bin/bash\necho 'Logged in using ChatGPT'\n")
+    os.makedirs(home + '/.local/bin')
     open(home + '/.local/bin/claude', 'w').write("""#!/bin/bash
 if [[ ${1:-} == auth ]]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}'; exit; fi
 echo "CLAUDE-STARTED $*"
 read -r -n 1 -t 1 typed; echo "TYPED:$typed"
 """)
-    for f in (profile + '/bin/codex', home + '/.local/bin/claude'): os.chmod(f, 0o700)
+    os.chmod(home + '/.local/bin/claude', 0o700)
     version = open(root + '/VERSION').read().strip()
     ansi = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
     text = lambda out: ansi.sub('', out)
@@ -45,8 +44,7 @@ read -r -n 1 -t 1 typed; echo "TYPED:$typed"
     out, secs = run([])
     screen = out.split('CLAUDE-STARTED')[0]
     plain = text(screen)
-    army = ['Sonnet 5.5', 'Coordinator', 'Fable 5.2', 'Strategy', 'Opus 5.5', 'Advanced', 'Astra 6.3', 'Development', 'Haiku 5.5', 'Recon',
-            'Sol 6.2', 'Implementation', 'Luna 6', 'Tasks', 'configured here']
+    army = ['Sonnet 5.5', 'Coordinator', 'Fable 5.2', 'Strategy', 'Opus 5.5', 'Advanced', 'Haiku 5.5', 'Recon', 'configured here']
     check('full screen: title, version, brand, army with roles, closing line',
           all(t in plain for t in ['M   O   N   A   R   C   H', 'E  D  I  T  I  O  N', 'C L A U D E C O D E   B E S T', 'v' + version, 'A W A I T S   Y O U R   C O M M A N D', *army]))
     check('full screen: portrait in half blocks and 24-bit colour', '▀' in screen and '\x1b[38;2;' in screen and '\x1b[48;2;' in screen)
@@ -56,7 +54,7 @@ read -r -n 1 -t 1 typed; echo "TYPED:$typed"
     check('nothing of the screen reaches the Claude arguments', not shows(out.split('CLAUDE-STARTED')[1]))
 
     skipped, secs = run([], send=(0.8, 'xy'))
-    check('a key skips at once and only that key is taken', secs < 3 and 'TYPED:y' in skipped and 'Luna 6' in text(skipped))
+    check('a key skips at once and only that key is taken', secs < 3 and 'TYPED:y' in skipped and 'Haiku 5.5' in text(skipped))
     interrupted, secs = run([], send=(0.8, '\x03'))
     check('Ctrl-C skips like a key: terminal restored, Claude Code starts', secs < 3 and interrupted.index('\x1b[?25h') < interrupted.index('CLAUDE-STARTED'))
 

@@ -26,7 +26,20 @@ echo 'custom' >"$profile/memory-note"
 jq '.tui = "default" | .hooks.UserPromptExpansion[0].hooks += [{type:"command",command:"echo mio-hook"}]' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
 mkdir -p "$profile/projects/p" "$profile/codex" && echo keep >"$profile/projects/p/s.jsonl" && echo keep >"$profile/codex/auth.json"
 
-"$new" best setup >/dev/null
+plugins() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" plugin list --json; }
+no_codex() { plugins | jq -e 'all(.[]; .id != "codex@openai-codex")' && jq -e '.env | has("CODEX_HOME") | not' "$profile/settings.json"; }
+# The migration is exercised only when the previous release installed the plugin.
+had_codex=0
+! plugins | jq -e 'any(.[]; .id == "codex@openai-codex")' >/dev/null || had_codex=1
+[[ $had_codex == 1 ]] || echo 'NOTE: the previous release has no Codex plugin: its removal is not exercised.'
+data="$profile/plugins/data/codex-openai-codex"
+mkdir -p "$data" && echo keep >"$data/job"
+
+upgrade="$("$new" best setup)"
+[[ $had_codex == 0 ]] || check 'upgrade says it removed the codex plugin' grep -q 'Removed the OpenAI Codex plugin' <<<"$upgrade"
+check 'upgrade keeps the codex plugin data' test -f "$data/job"
+check 'upgrade removes the codex plugin and variable' no_codex
+check 'upgrade keeps the codex folder' test -f "$profile/codex/auth.json"
 check 'upgrade adds consolidation hook' test "$(hooks | grep -c 'consolidate.mjs')" = 1
 check 'upgrade keeps the user hook' test "$(hooks | grep -c 'mio-hook')" = 1
 check 'upgrade keeps the preference' jq -e '.tui == "default"' "$profile/settings.json"
@@ -45,4 +58,5 @@ check 'previous launcher refuses nothing it did before' test -f "$profile/handof
 
 "$new" best setup >/dev/null
 check 'second upgrade is clean' test "$(hooks | grep -c 'consolidate.mjs')" = 1
+check 'second upgrade removes the codex plugin and variable again' no_codex
 echo 'CLAUDECODE ROLLBACK: PASS'

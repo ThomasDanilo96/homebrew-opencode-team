@@ -64,8 +64,7 @@ const halves = (rowsOfPixels, width, colorOf, f) => {   // pixels in pairs of ro
 };
 
 const ARMY = [['♛', 'Sonnet 5.5', 'Coordinator'], ['∞', 'Fable 5.2', 'Strategy'], ['≡', 'Opus 5.5', 'Advanced'],
-  ['↯', 'Astra 6.3', 'Development'], ['◎', 'Haiku 5.5', 'Recon'], ['☼', 'Sol 6.2', 'Implementation'], ['☾', 'Luna 6', 'Tasks']];
-const ORDER = [0, 1, 2, 3, 4, 5, 6];
+  ['◎', 'Haiku 5.5', 'Recon']];
 
 // The portrait: the local one in the profile if there is one, else the bundled default portrait.
 const load = (file) => { try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d.w === PW && d.h === PH * 2 && d.px.length === d.w * d.h ? d : null; } catch { return null; } };
@@ -122,9 +121,9 @@ const frame = (st) => {
   P.push(new Row().gap(PANEL));
   const title = ` ${spaced('THE SHADOW ARMY', 1)} `, side = PANEL - 2 - [...title].length;
   P.push(new Row().add('╭' + '─'.repeat(Math.floor(side / 2)), VIOLET, st.box).add(title, PALE, st.box).add('─'.repeat(Math.ceil(side / 2)) + '╮', VIOLET, st.box));
-  const cell = (i, width) => { const [icon, name, role] = ARMY[i], f = clamp(st.army - ORDER.indexOf(i)); return new Row().add(icon + ' ', LILAC, f).add(name.padEnd(10), PALE, f).add(' — ', DIM, f).add(role, [150, 130, 255], f).padded(width); };
-  for (let r = 0; r < 4; r++) {
-    const left = r < 3 ? cell(r, 28) : new Row().gap(28), right = cell(3 + r, 29);
+  const cell = (i, width) => { const [icon, name, role] = ARMY[i], f = clamp(st.army - i); return new Row().add(icon + ' ', LILAC, f).add(name.padEnd(10), PALE, f).add(' — ', DIM, f).add(role, [150, 130, 255], f).padded(width); };
+  for (let r = 0; r < 2; r++) {
+    const left = cell(r, 28), right = cell(2 + r, 29);
     P.push(new Row().add('│', VIOLET, st.box).gap(1).raw(left.s, 28).gap(1).raw(right.s, 29).gap(1).add('│', VIOLET, st.box));
   }
   P.push(new Row().add('│', VIOLET, st.box).add('configured here · availability follows your own plans'.padStart(56).padEnd(60), DIM, st.box * 0.9).add('│', VIOLET, st.box));
@@ -146,7 +145,7 @@ const frame = (st) => {
   return [BGC(), ...lines].map((l) => BGC() + margin + l);
 };
 
-const FULL = { g: 1, e: 1, t: 1, a: 7, b: 1, box: 1, army: 8, m: 1 };
+const FULL = { g: 1, e: 1, t: 1, a: 7, b: 1, box: 1, army: 5, m: 1 };
 const H = frame(FULL).length;
 const write = (lines) => out.write(`\x1b[?2026h\x1b[${H}A\r${lines.map((l) => `${l}\x1b[K`).join('\x1b[0m\n')}\x1b[0m\n\x1b[?2026l`);
 const restore = () => { out.write('\x1b[0m\x1b[?25h'); if (saved) try { execFileSync('stty', [saved], { stdio: [0, 'ignore', 'ignore'] }); } catch {} };
@@ -177,7 +176,7 @@ run(6, (st, t) => { st.t = t; });                                               
 run(8, (st, t) => { st.a = t * 7; });                                                  // ARISE, letter by letter
 run(3, (st, t) => { st.b = t; });
 run(3, (st, t) => { st.box = t; });
-run(10, (st, t) => { st.army = t * 8; });                                              // the shadow army, one by one
+run(10, (st, t) => { st.army = t * 5; });                                              // the shadow army, one by one
 run(4, (st, t) => { st.m = t; });
 const st = { g: 0, e: 0, t: 0, a: 0, b: 0, box: 0, army: 0, m: 0 };
 for (const step of steps) {

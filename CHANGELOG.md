@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
+- **ClaudeCode BEST no longer uses OpenAI Codex.** The launcher needs only a Claude sign-in: no Codex CLI, login, `codex/config.toml`, `CODEX_HOME` or `claudecode best codex` subcommand. `OPENAI_*` and `CODEX_*` variables are still removed from the environment.
+- `setup` installs neither the Codex CLI nor the plugin; on an existing profile it uninstalls `codex@openai-codex`, says so, removes the `CODEX_HOME` it had added and keeps the `codex/` folder. `confirm-no-extra-usage` asks about Claude usage credits only.
+- The start screen lists the four Claude models.
+- Not yet changed: the profile's routing instructions still name Codex.
 - `builder` agent (Fable, `Read, Grep, Glob, Edit, Write, Bash`) replaces starting Fable through `general-purpose`; the launcher denies it, like `strategist`, on every plan but Max.
 - The routing instructions use one table of who owns which part; Codex write sandbox and failed delegations are described.
 - `pace.mjs` hook: one line with the weekly pace of Claude and Codex from the snapshots on disk, at session start and when it changes.

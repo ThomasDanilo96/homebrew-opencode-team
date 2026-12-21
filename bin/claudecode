@@ -15,12 +15,11 @@ while IFS= read -r name; do
   esac
 done < <(compgen -e)
 export CLAUDE_CODE_DISABLE_FAST_MODE=1 DISABLE_AUTOUPDATER=1
-export CODEX_HOME="$CLAUDE_CONFIG_DIR/codex"
 umask 077
 case "${1:-}" in
   setup|uninstall|desktop) exec /bin/bash "$root/teams/claudecode-best/setup.sh" "$@" ;;
 esac
-for file in settings.json CLAUDE.md codex/config.toml fallback/node; do
+for file in settings.json CLAUDE.md fallback/node; do
   [[ -f "$CLAUDE_CONFIG_DIR/$file" ]] || { echo "BEST profile missing $file; run: claudecode best setup" >&2; exit 1; }
 done
 
@@ -29,7 +28,6 @@ if [[ -f "$root/VERSION" ]] && ! cmp -s "$root/VERSION" "$CLAUDE_CONFIG_DIR/.ins
 fi
 
 claude="$HOME/.local/bin/claude"
-codex="$(command -v codex)" || { echo 'Codex CLI not found; run: claudecode best setup' >&2; exit 1; }
 verify_billing=0
 billing_marker="$CLAUDE_CONFIG_DIR/no-extra-usage-confirmed"
 case "${1:-}" in
@@ -38,12 +36,6 @@ case "${1:-}" in
       status) exec "$claude" auth status ;;
       login) rm -f "$billing_marker"; exec "$claude" auth login --claudeai ;;
       *) echo 'Use claudecode best auth login or auth status.' >&2; exit 2 ;;
-    esac ;;
-  codex)
-    case "${2:-}:${3:-}" in
-      login:status) exec "$codex" login status ;;
-      login:''|login:--device-auth) rm -f "$billing_marker"; exec "$codex" login "${@:3}" ;;
-      *) echo 'Use claudecode best codex login [--device-auth] or codex login status.' >&2; exit 2 ;;
     esac ;;
   confirm-no-extra-usage)
     [[ $# == 1 ]] || exit 2
@@ -65,25 +57,20 @@ if ! plan=$("$claude" auth status | "$CLAUDE_CONFIG_DIR/fallback/node" -e '
   echo 'Claude subscription sign-in required: claudecode best auth login' >&2
   exit 1
 fi
-if [[ $("$codex" login status 2>&1) != 'Logged in using ChatGPT' ]]; then
-  echo 'Sign into the dedicated Codex profile: claudecode best codex login' >&2
-  exit 1
-fi
 if [[ $verify_billing == 1 ]]; then
   cat <<'EOF'
-Check both accounts before confirming:
+Check your Claude account before confirming:
   - Claude (claude.ai settings): usage credits / extra usage are OFF.
-  - Codex (ChatGPT settings): no paid credits and no automatic reload.
 This only records your check; it cannot monitor billing.
 EOF
-  read -r -t 120 -p 'Type yes and press Enter if both are true (Ctrl-C to cancel): ' answer || { echo; echo 'No answer received. Not recorded.' >&2; exit 1; }
+  read -r -t 120 -p 'Type yes and press Enter if this is true (Ctrl-C to cancel): ' answer || { echo; echo 'No answer received. Not recorded.' >&2; exit 1; }
   [[ $answer == yes ]] || { echo 'Not recorded.' >&2; exit 1; }
   : > "$billing_marker"
-  echo 'Recorded operator confirmation for Claude usage credits and Codex paid credits.'
+  echo 'Recorded operator confirmation for Claude usage credits.'
   exit
 fi
 [[ -f "$billing_marker" ]] || {
-  echo 'Verify Claude usage credits are off and Codex has no paid credits or auto-reload, then run: claudecode best confirm-no-extra-usage' >&2
+  echo 'Verify Claude usage credits are off, then run: claudecode best confirm-no-extra-usage' >&2
   exit 1
 }
 

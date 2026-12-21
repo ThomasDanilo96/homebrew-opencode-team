@@ -140,21 +140,22 @@ test('directory symlinks are not followed', () => {
 
 test('the launcher keeps its protections and adds only the filtered snapshot', () => {
   const home = path.join(temp, 'home'), profile = path.join(home, '.config/claudecode/best');
-  for (const file of ['settings.json', 'CLAUDE.md', 'orchestration.md', 'codex/config.toml', 'no-extra-usage-confirmed']) write(path.join(profile, file), '{}');
+  for (const file of ['settings.json', 'CLAUDE.md', 'orchestration.md', 'no-extra-usage-confirmed']) write(path.join(profile, file), '{}');
   fs.mkdirSync(path.join(profile, 'fallback'), { recursive: true });
   fs.symlinkSync(process.execPath, path.join(profile, 'fallback/node'));
   write(path.join(home, '.local/bin/claude'), `#!/bin/bash
 if [[ \${1:-} == auth ]]; then echo '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"'"$(cat "$HOME/plan" 2>/dev/null || echo max)"'"}'; exit; fi
 printf '%s\\n' "$@"
 `);
-  write(path.join(profile, 'bin/codex'), "#!/bin/bash\necho 'Logged in using ChatGPT'\n");
   fs.chmodSync(path.join(home, '.local/bin/claude'), 0o700);
-  fs.chmodSync(path.join(profile, 'bin/codex'), 0o700);
   const launch = (...args) => spawnSync('/bin/bash', [path.join(root, 'bin/claudecode'), 'best', ...args],
     { cwd: alpha, encoding: 'utf8', env: { HOME: home, PATH: '/usr/bin:/bin' } });
 
+  // Every directory the launcher searches here (its own two and the test PATH) has no codex.
+  for (const dir of [path.join(profile, 'bin'), path.join(home, '.local/bin'), '/usr/bin', '/bin', path.join(profile, 'fallback')])
+    assert.equal(fs.existsSync(path.join(dir, 'codex')), false, `no codex in ${dir}`);
   const started = launch('-p', 'ciao');
-  assert.equal(started.status, 0, started.stderr);
+  assert.equal(started.status, 0, `starts without codex on PATH: ${started.stderr}`);
   const args = started.stdout.trim().split('\n');
   assert.deepEqual(args.slice(0, 3), ['--setting-sources', 'user', '--settings']);
   assert.deepEqual(args.filter(arg => arg.startsWith('--')),

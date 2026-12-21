@@ -2,8 +2,8 @@
 
 This tap distributes two products: **OpenCode Team** (this page) and
 **ClaudeCode BEST** (`claudecode best`), an isolated profile for Anthropic's
-native Claude Code with OpenAI Codex, selected skills and MCP servers, on macOS 26
-Apple silicon. It needs your own Claude and ChatGPT subscriptions:
+native Claude Code with selected skills and MCP servers, on macOS 26
+Apple silicon. It needs your own Claude subscription:
 
 ```sh
 brew tap ThomasDanilo96/opencode-team

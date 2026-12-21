@@ -15,9 +15,8 @@ mkdir -p "$home/broken" && printf '#!/bin/sh\nexit 134\n' >"$home/broken/node" &
 export PATH="$home/broken:$PATH"
 "$launcher" best setup
 mkdir -p "$profile/projects/p" && echo keep >"$profile/projects/p/session.jsonl"
-echo keep >"$profile/codex/auth.json"
+mkdir -p "$profile/codex" && echo keep >"$profile/codex/auth.json"
 jq '.tui = "default" | .fastMode = true' "$profile/settings.json" >"$home/s" && mv "$home/s" "$profile/settings.json"
-echo '[projects."/x"]' >>"$profile/codex/config.toml"
 # The user's own hooks, one sharing a group with a product hook.
 jq '.hooks.Stop[0].hooks += [{type:"command",command:"echo mio-accanto"}]
   | .hooks.Stop += [{hooks:[{type:"command",command:"./mio-hook.sh"}]}]' \
@@ -31,8 +30,6 @@ check 'user preference kept' jq -e '.tui == "default"' "$profile/settings.json"
 mine='[.hooks.Stop[].hooks[].command | select(. == "echo mio-accanto" or . == "./mio-hook.sh")] | length == 2'
 check 'user hooks kept on update' jq -e "$mine" "$profile/settings.json"
 check 'billing guard restored' jq -e '.fastMode == false' "$profile/settings.json"
-check 'codex state kept' grep -q '^\[projects' "$profile/codex/config.toml"
-check 'single codex model' test "$(grep -c '^model = ' "$profile/codex/config.toml")" = 1
 for skill in frontend-design impeccable design-taste-frontend redesign-existing-projects tdd-workflow \
   verification-loop security-review project-documentation documentation-lookup; do
   check "skill $skill" test -f "$profile/skills/$skill/SKILL.md"
@@ -57,8 +54,8 @@ JS
 check 'serena MCP' handshake serena
 check 'playwright MCP' handshake playwright
 plugins="$(claude plugin list --json)"
-check 'codex plugin 1.0.6' jq -e 'any(.[]; .id == "codex@openai-codex" and .version == "1.0.6" and .enabled)' <<<"$plugins"
-check 'codex runs' env PATH="$profile/bin:$HOME/.local/bin:$PATH" codex --version
+check 'no codex plugin' jq -e 'all(.[]; .id != "codex@openai-codex")' <<<"$plugins"
+check 'no codex CLI in the profile' test ! -e "$profile/bin/codex"
 line="$(echo '{"session_id":"s","model":{"display_name":"Sonnet"},"effort":{"level":"medium"},"cwd":"/tmp"}' | bash "$profile/statusline.sh")"
 check 'statusline' grep -q Sonnet <<<"$line"
 handoff() { echo '{"session_id":"00000000-smoke","prompt":"/handoff '"$1"'","transcript_path":"'"$profile"'/projects/p/00000000-smoke.jsonl"}' |
@@ -80,7 +77,7 @@ check 'one desktop block' test "$(grep -c '>>> claudecode best' "$HOME/.zprofile
 "$launcher" best uninstall
 check 'user command kept' test -f "$profile/commands/handoff-notes.md"
 check 'sessions kept' test -f "$profile/projects/p/session.jsonl"
-check 'codex login kept' test -f "$profile/codex/auth.json"
+check 'codex folder kept' test -f "$profile/codex/auth.json"
 check 'skills removed' test ! -e "$profile/skills/impeccable"
 check 'status line removed' jq -e 'has("statusLine") | not' "$profile/settings.json"
 check 'product hooks removed' jq -e '[.. | strings | select(test("claudecode/best/handoff/"))] | length == 0' "$profile/settings.json"
