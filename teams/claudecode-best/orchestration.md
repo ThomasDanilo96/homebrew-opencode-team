@@ -55,7 +55,9 @@ permissions: use them for what they are for.
   second review of it needs a concrete technical reason. A verified critical
   finding allows one more check, limited to its fix; no review loops.
 - The reviewer is never the model that wrote that part: `strategist` reviews what
-  Opus or `builder` wrote.
+  Opus wrote; `reviewer` (Opus) reviews what you, Sonnet or `builder` wrote. If
+  `strategist` is unavailable for a part Opus wrote, state that the mandatory
+  review was not done, never as passed.
 - If `reviewer` is not available (limit or error), do not retry and do not switch
   provider: state that the mandatory review was not done, never as passed.
 
