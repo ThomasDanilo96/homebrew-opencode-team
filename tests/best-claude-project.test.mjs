@@ -169,6 +169,13 @@ printf '%s\\n' "$@"
   assert.equal(own.split('\n').filter(arg => arg === '--append-system-prompt').length, 1);
   assert.match(own, /^--append-system-prompt-file$/m);
   assert.match(launch('rc').stdout, /^--remote-control$/m);
+  // The removed subcommand stops in the launcher instead of reaching Claude Code as a prompt.
+  for (const args of [['codex'], ['codex', 'login'], ['codex', 'login', 'status']]) {
+    const gone = launch(...args);
+    assert.equal(gone.status, 2);
+    assert.equal(gone.stdout, '');
+    assert.equal(gone.stderr, 'Codex è stato rimosso nella 0.4.0.\n');
+  }
   assert.equal(launch('--setting-sources=project').status, 2);
   assert.equal(launch('--dangerously-skip-permissions').status, 2);
   assert.equal(launch('--model', 'fable', '-p', 'x').status, 0, 'Fable is allowed on Max');

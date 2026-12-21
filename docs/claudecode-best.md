@@ -63,9 +63,10 @@ any time. It installs, only when missing:
 
 Upgrading from 0.3.x, `setup` uninstalls the OpenAI Codex plugin from the profile,
 says so, and removes the `CODEX_HOME` it had added to `settings.json`. The
-`codex/` folder in the profile and the plugin's data (its job history) are yours and
-are kept, as are a Codex CLI
-that an earlier `setup` installed in the profile and the plugin marketplace entry.
+Codex CLI that an earlier `setup` installed in the profile (`bin/codex`,
+`runtime/codex`) is removed too. The `codex/` folder (login and history) and the
+plugin's data (its job history) are yours and are kept, as is the plugin
+marketplace entry. `claudecode best codex ...` now stops with exit code 2.
 
 ## Sign in and start
 

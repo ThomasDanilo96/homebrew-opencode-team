@@ -33,12 +33,18 @@ had_codex=0
 ! plugins | jq -e 'any(.[]; .id == "codex@openai-codex")' >/dev/null || had_codex=1
 [[ $had_codex == 1 ]] || echo 'NOTE: the previous release has no Codex plugin: its removal is not exercised.'
 data="$profile/plugins/data/codex-openai-codex"
+# The previous setup installs the CLI only when PATH has no recent one: stand in for it otherwise.
+mkdir -p "$profile/bin" "$profile/runtime/codex"
+[[ -e $profile/bin/codex ]] || echo stub >"$profile/bin/codex"
+no_cli() { [[ ! -e $profile/bin/codex && ! -e $profile/runtime/codex ]]; }
 mkdir -p "$data" && echo keep >"$data/job"
 
 upgrade="$("$new" best setup)"
 [[ $had_codex == 0 ]] || check 'upgrade says it removed the codex plugin' grep -q 'Removed the OpenAI Codex plugin' <<<"$upgrade"
 check 'upgrade keeps the codex plugin data' test -f "$data/job"
 check 'upgrade removes the codex plugin and variable' no_codex
+check 'upgrade removes the codex CLI' no_cli
+check 'upgrade says it removed the codex CLI' grep -q 'Removed the Codex CLI' <<<"$upgrade"
 check 'upgrade keeps the codex folder' test -f "$profile/codex/auth.json"
 check 'upgrade adds consolidation hook' test "$(hooks | grep -c 'consolidate.mjs')" = 1
 check 'upgrade keeps the user hook' test "$(hooks | grep -c 'mio-hook')" = 1

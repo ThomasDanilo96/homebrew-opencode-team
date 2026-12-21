@@ -18,6 +18,7 @@ export CLAUDE_CODE_DISABLE_FAST_MODE=1 DISABLE_AUTOUPDATER=1
 umask 077
 case "${1:-}" in
   setup|uninstall|desktop) exec /bin/bash "$root/teams/claudecode-best/setup.sh" "$@" ;;
+  codex) echo 'Codex è stato rimosso nella 0.4.0.' >&2; exit 2 ;;
 esac
 for file in settings.json CLAUDE.md fallback/node; do
   [[ -f "$CLAUDE_CONFIG_DIR/$file" ]] || { echo "BEST profile missing $file; run: claudecode best setup" >&2; exit 1; }

@@ -3,7 +3,7 @@
 ## 0.4.0
 
 - **ClaudeCode BEST no longer uses OpenAI Codex.** The launcher needs only a Claude sign-in: no Codex CLI, login, `codex/config.toml`, `CODEX_HOME` or `claudecode best codex` subcommand. `OPENAI_*` and `CODEX_*` variables are still removed from the environment.
-- `setup` installs neither the Codex CLI nor the plugin; on an existing profile it uninstalls `codex@openai-codex`, says so, removes the `CODEX_HOME` it had added and keeps the `codex/` folder. `confirm-no-extra-usage` asks about Claude usage credits only.
+- `setup` installs neither the Codex CLI nor the plugin; on an existing profile it uninstalls `codex@openai-codex`, says so, removes the `CODEX_HOME` it had added and the Codex CLI installed in the profile, and keeps the `codex/` folder. `claudecode best codex ...` says Codex was removed and exits with code 2. `confirm-no-extra-usage` asks about Claude usage credits only.
 - The start screen lists the four Claude models.
 - Not yet changed: the profile's routing instructions still name Codex.
 - `builder` agent (Fable, `Read, Grep, Glob, Edit, Write, Bash`) replaces starting Fable through `general-purpose`; the launcher denies it, like `strategist`, on every plan but Max.

@@ -85,6 +85,14 @@ remove_codex_plugin() {
     echo 'Removed the OpenAI Codex plugin from this profile; its data and the codex/ folder were kept.'
 }
 
+# Migration from 0.3.x: the Codex CLI an earlier setup installed leaves the profile.
+# Login and history live in codex/, which stays.
+remove_codex_cli() {
+  [[ -e $profile/bin/codex || -e $profile/runtime/codex ]] || return 0
+  rm -rf "${profile:?}/bin/codex" "${profile:?}/runtime/codex"
+  echo 'Removed the Codex CLI from this profile (bin/codex, runtime/codex); the codex/ folder was kept.'
+}
+
 # Product defaults fill what is missing; the user's own preferences win, except
 # for the keys that protect billing and permissions or wire the installed files.
 merge_settings() {
@@ -173,6 +181,7 @@ setup() {
     --image-responses omit --snapshot-mode none --no-webmcp
 
   remove_codex_plugin
+  remove_codex_cli
 
   # /handoff-remoto: the report as one block, answered by the plugin with no model request.
   rm -rf "${profile:?}/handoff/remoto-plugin"
