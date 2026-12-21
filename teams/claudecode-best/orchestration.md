@@ -24,7 +24,7 @@ permissions: use them for what they are for.
 
 | Part | Owner |
 | --- | --- |
-| Coordination, main development, integration | you (Sonnet) |
+| Coordination, main development, integration | you (Opus) |
 | Open decision: architecture, cross-component, tenant isolation, security, GDPR, data integrity, delicate migration, structural refactoring; criticism of a plan | `strategist` (Fable, read-only) |
 | High-complexity part: complex implementation, delicate refactoring, intricate logic, complex bug, circumscribed structural change | `builder` (Fable) |
 | Significant independent implementation, bounded bug fix, isolable component, relevant tests, substantial technical documentation | Opus (`general-purpose`, `model: "opus"`) |
@@ -54,10 +54,10 @@ permissions: use them for what they are for.
   Fable and Opus do not review the same scope without a concrete reason; a
   second review of it needs a concrete technical reason. A verified critical
   finding allows one more check, limited to its fix; no review loops.
-- The reviewer is never the model that wrote that part: `strategist` reviews what
-  Opus wrote; `reviewer` (Opus) reviews what you, Sonnet or `builder` wrote. If
-  `strategist` is unavailable for a part Opus wrote, state that the mandatory
-  review was not done, never as passed.
+- The reviewer is never the model that wrote that part: `strategist` (Fable)
+  reviews what you or another Opus agent wrote; `reviewer` (Opus) reviews what
+  Sonnet or `builder` wrote. If `strategist` is unavailable for a part Opus wrote,
+  state that the mandatory review was not done, never as passed.
 - If `reviewer` is not available (limit or error), do not retry and do not switch
   provider: state that the mandatory review was not done, never as passed.
 

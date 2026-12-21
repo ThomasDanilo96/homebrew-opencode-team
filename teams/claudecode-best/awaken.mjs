@@ -63,7 +63,7 @@ const halves = (rowsOfPixels, width, colorOf, f) => {   // pixels in pairs of ro
   return lines;
 };
 
-const ARMY = [['♛', 'Sonnet 5.5', 'Coordinator'], ['∞', 'Fable 5.2', 'Strategy'], ['≡', 'Opus 5.5', 'Advanced'],
+const ARMY = [['♛', 'Opus 5.5', 'Coordinator'], ['∞', 'Fable 5.2', 'Strategy'], ['≡', 'Sonnet 5.5', 'Implementation'],
   ['◎', 'Haiku 5.5', 'Recon']];
 
 // The portrait: the local one in the profile if there is one, else the bundled default portrait.

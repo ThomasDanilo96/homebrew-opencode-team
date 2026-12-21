@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Use for the independent read-only review of a diff when the gate requires it or the risk justifies it and the project has no reviewer of its own. Give it only the diff (as text or a file), the mandate and the acceptance criteria, not your conclusions. For what the coordinator, Sonnet or `builder` wrote; never for a part Opus wrote (use strategist).
+description: Use for the independent read-only review of a diff when the gate requires it or the risk justifies it and the project has no reviewer of its own. Give it only the diff (as text or a file), the mandate and the acceptance criteria, not your conclusions. For what Sonnet or `builder` wrote; never for a part Opus wrote, the coordinator's own included (use strategist).
 model: opus
 tools: Read, Grep, Glob
 ---

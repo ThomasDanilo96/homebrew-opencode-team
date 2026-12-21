@@ -44,7 +44,7 @@ read -r -n 1 -t 1 typed; echo "TYPED:$typed"
     out, secs = run([])
     screen = out.split('CLAUDE-STARTED')[0]
     plain = text(screen)
-    army = ['Sonnet 5.5', 'Coordinator', 'Fable 5.2', 'Strategy', 'Opus 5.5', 'Advanced', 'Haiku 5.5', 'Recon', 'configured here']
+    army = ['Opus 5.5', 'Coordinator', 'Fable 5.2', 'Strategy', 'Sonnet 5.5', 'Implementation', 'Haiku 5.5', 'Recon', 'configured here']
     check('full screen: title, version, brand, army with roles, closing line',
           all(t in plain for t in ['M   O   N   A   R   C   H', 'E  D  I  T  I  O  N', 'C L A U D E C O D E   B E S T', 'v' + version, 'A W A I T S   Y O U R   C O M M A N D', *army]))
     check('full screen: portrait in half blocks and 24-bit colour', '▀' in screen and '\x1b[38;2;' in screen and '\x1b[48;2;' in screen)

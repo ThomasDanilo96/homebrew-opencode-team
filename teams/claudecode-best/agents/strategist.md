@@ -1,6 +1,6 @@
 ---
 name: strategist
-description: Use proactively, before implementing, for a decision that is still open on architecture, a cross-component change, multi-tenant isolation, security, GDPR, data integrity, a delicate migration or a structural refactoring, and to critically review a plan. Read-only strategic consultant: give it the decision, the options and the files to read.
+description: Use proactively, before implementing, for a decision that is still open on architecture, a cross-component change, multi-tenant isolation, security, GDPR, data integrity, a delicate migration or a structural refactoring, to critically review a plan, and to review what Opus wrote, the coordinator's own work included. Read-only strategic consultant: give it the decision, the options and the files to read.
 model: fable
 tools: Read, Grep, Glob
 ---

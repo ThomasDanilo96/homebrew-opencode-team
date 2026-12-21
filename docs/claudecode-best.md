@@ -1,7 +1,7 @@
 # ClaudeCode BEST
 
 An opinionated, isolated profile for Anthropic's native
-[Claude Code](https://code.claude.com/docs): a Sonnet coordinator, read-only
+[Claude Code](https://code.claude.com/docs): an Opus coordinator, read-only
 Haiku scouting, selected skills and
 MCP servers, a status line and an offline handoff report. One command:
 `claudecode best`.
@@ -19,7 +19,7 @@ xterm.js. Account details are hidden and subscription quotas were left out.
 | --- | --- | --- |
 | Command | `claudecode best` | `opencode-team best` |
 | Runtime | Native Claude Code | OpenCode V2, Team build |
-| Coordinator and workers | Claude Sonnet, Haiku, Opus, Fable | OpenAI Sol and Go workers |
+| Coordinator and workers | Claude Opus, Sonnet, Haiku, Fable | OpenAI Sol and Go workers |
 | Accounts | Claude subscription | OpenAI and OpenCode Go |
 | Routing | Written instructions | Quota Governor |
 | Platforms | macOS 26, Apple silicon | macOS arm64, Linux |
@@ -148,25 +148,27 @@ from iPhone are not verified.
 
 | Role | Model |
 | --- | --- |
-| Coordinator | Claude Sonnet, Medium effort |
+| Coordinator | Claude Opus, Medium effort (`model` and `modelSettings` in the product `settings.json`) |
 | Read-only scout | Claude Haiku |
 | Advanced implementation, analysis and debugging | Claude Opus, chosen by complexity and capability, not for every delegable part |
 | Open decisions on architecture, cross-component, tenant, security, GDPR, data-integrity, migration or structural-refactoring work, and critical review of a plan | Claude Fable through the read-only `strategist` agent, as many consultations as the decisions need |
-| A bounded part where Fable's capability matters (high-complexity implementation, delicate refactoring, intricate logic, complex bug, circumscribed structural change) | Claude Fable through the `builder` agent (`Read, Grep, Glob, Edit, Write, Bash`): perimeter, files it owns, contract and acceptance checks; Sonnet verifies and integrates |
+| A bounded part where Fable's capability matters (high-complexity implementation, delicate refactoring, intricate logic, complex bug, circumscribed structural change) | Claude Fable through the `builder` agent (`Read, Grep, Glob, Edit, Write, Bash`): perimeter, files it owns, contract and acceptance checks; the coordinator verifies and integrates |
 | Significant independent implementation, bounded bug fix, isolable component, relevant tests, substantial technical documentation | Claude Opus (`general-purpose`, `model: "opus"`) |
 | Ordinary delegable implementation | Claude Sonnet (`general-purpose`, `model: "sonnet"`) |
 | Bounded small task | the coordinator itself |
 | Review | the project's own reviewer if there is one, else the `reviewer` agent (Opus, `Read, Grep, Glob`): it receives the diff, the mandate and the acceptance criteria, not the author's conclusions |
 
-The reviewer is never the model that wrote that part: `strategist` reviews what
-Opus wrote; `reviewer` (Opus) reviews what the coordinator, Sonnet or `builder`
-wrote. When `reviewer` is not available there is no retry and no other provider,
+The reviewer is never the model that wrote that part: `strategist` (Fable)
+reviews what the coordinator or another Opus agent wrote; `reviewer` (Opus)
+reviews what Sonnet or `builder` wrote. When `reviewer` is not available there is no retry and no other provider,
 and the same holds when `strategist` is unavailable for a part Opus wrote: the
 mandatory review is reported as not done, never as passed.
 
-**Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator stays Sonnet. The `strategist` agent (`agents/strategist.md`: `model: fable`, tools `Read, Grep, Glob` only, no Bash and no MCP) is the consultation and the `builder` agent (`agents/builder.md`: `model: fable`, tools `Read, Grep, Glob, Edit, Write, Bash`, no `Agent` and no MCP) is the productive Fable path; the launcher denies both with `--disallowedTools 'Agent(strategist)' 'Agent(builder)'` on every plan but Max (an unrecognised plan does not start), and a second `--settings` cannot narrow `availableModels` (the first wins), so that is the only native guard. Starting Fable through `general-purpose` with `model: fable` is no longer the policy and has no native deny on other plans: the instruction and the `--model` check are all that stop it there. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from `resolvedModel` in the launch result, else from the subagent transcript, never from the request (a Fable launch on 2.1.341 resolved to Sonnet without any error). The `PostToolUse` hook `model-guard.mjs` on the `Agent` tool reads it for Claude: Claude Code runs the hook at launch, also for a call that waits, and `tool_response.resolvedModel` is there (verified on 2.1.346 against a loopback API, with and without `fable` in `availableModels`). It compares the family of the alias in the call, else of the `model` in the agent file, with the resolved id, and adds one notice when they differ; with no field, no alias or an agent outside the profile it says nothing. It reports after the fact, never retries, asks no model and prevents no billing. The status line snapshot has no Fable counter.
+**Fable** is in `availableModels` (`claudecode best auth status` shows your plan). On Max it is part of the plan up to a separate weekly limit (see `/status`); the Max API credits cannot be used in Claude Code, and past the limit Claude Code may offer usage credits, which must be refused: extra usage stays off (`claudecode best confirm-no-extra-usage`). On Pro and standard Team seats Fable bills credits: the profile instructions forbid using it there, and `setup` restores the product `availableModels` on every run, so the guard is the instruction, not the list. Fable runs only for subagents or an explicit `--model fable`; the coordinator is Opus. The `strategist` agent (`agents/strategist.md`: `model: fable`, tools `Read, Grep, Glob` only, no Bash and no MCP) is the consultation and the `builder` agent (`agents/builder.md`: `model: fable`, tools `Read, Grep, Glob, Edit, Write, Bash`, no `Agent` and no MCP) is the productive Fable path; the launcher denies both with `--disallowedTools 'Agent(strategist)' 'Agent(builder)'` on every plan but Max (an unrecognised plan does not start), and a second `--settings` cannot narrow `availableModels` (the first wins), so that is the only native guard. Starting Fable through `general-purpose` with `model: fable` is no longer the policy and has no native deny on other plans: the instruction and the `--model` check are all that stop it there. A request for a model that is not in `availableModels` is silently replaced by the session model, so the answering model is read from `resolvedModel` in the launch result, else from the subagent transcript, never from the request (a Fable launch on 2.1.341 resolved to Sonnet without any error). The `PostToolUse` hook `model-guard.mjs` on the `Agent` tool reads it for Claude: Claude Code runs the hook at launch, also for a call that waits, and `tool_response.resolvedModel` is there (verified on 2.1.346 against a loopback API, with and without `fable` in `availableModels`). It compares the family of the alias in the call, else of the `model` in the agent file, with the resolved id, and adds one notice when they differ; with no field, no alias or an agent outside the profile it says nothing. It reports after the fact, never retries, asks no model and prevents no billing. The status line snapshot has no Fable counter.
 
 Claude is always the coordinator, architect, main developer and final owner. The orchestration policy (coordinator role, Assignment, a table of who owns which kind of part, subscription balance) is one file, `orchestration.md`, which the launcher passes with `--append-system-prompt-file`; the profile `CLAUDE.md` keeps the engineering standard, the security and billing rules, documentation, quality and the gate, which every specialist reads. The project's own agents keep their procedures, tools and models. The weekly pace of the Claude subscription reaches the coordinator as one line (`Pace: ...`) from the `pace.mjs` hook (`SessionStart` and `UserPromptSubmit`): it reads the status line quota snapshot already on disk, compares it with the share of the weekly window elapsed (more than 15 points under pace, on pace, more than 15 over, or 90% used), says it at the start of a session and again only when the picture changes or six hours pass, and reports a snapshot missing, past its reset or older than 12 hours as such. It makes no request and no network call. The indicative target is 85-90% of the week on Max (Ultra is reported as max), with an operating reserve and no extra budget; nothing is created to consume quota. This is a signal and an instruction, not a router.
+
+**Why an Opus coordinator.** `tests/claudecode-compare.mjs` ran the six frozen cases of `tests/fixtures/best-quality/` once per arm, with a Sonnet and with an Opus coordinator and the same instructions. Every `check.py` passed in both arms; the blind Fable judge preferred Opus in three cases, Sonnet in one and found a tie in two, with no serious defect in any of the twelve implementations. Opus took 122 s and 9851 output tokens against 71 s and 6903 for Sonnet. The evidence is thin: one run per case and arm, small cases (9-33 s, no delegation), one judge that read diffs only. See [claudecode-coordinator-evaluation.md](claudecode-coordinator-evaluation.md). The decision to switch is the maintainer's. On an existing profile `setup` keeps your own `model`: change it with `/model` or in the profile's `settings.json`.
 
 ## Start screen
 
