@@ -67,6 +67,7 @@ check 'model guard hook' jq -e '[.hooks.PostToolUse[] | select(.matcher == "Agen
 check 'pace hook' jq -e '[.hooks.SessionStart[].hooks[].command, .hooks.UserPromptSubmit[].hooks[].command | select(contains("claudecode/best/handoff/pace.mjs"))] | length == 2' "$profile/settings.json"
 check 'strategist agent installed' test -f "$profile/agents/strategist.md"
 check 'builder agent installed' test -f "$profile/agents/builder.md"
+check 'reviewer agent installed' test -f "$profile/agents/reviewer.md"
 check 'orchestration policy installed' cmp -s "$profile/orchestration.md" "$(dirname "$0")/../teams/claudecode-best/orchestration.md"
 "$profile/fallback/node" "$(dirname "$0")/claudecode-native.mjs" "$HOME/.local/bin/claude"
 if out="$("$launcher" best 2>&1)"; then echo 'FAILED: launched without sign-in'; exit 1; fi

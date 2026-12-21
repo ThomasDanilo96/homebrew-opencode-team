@@ -1,62 +1,32 @@
 #!/usr/bin/env node
 // SessionStart and UserPromptSubmit hook: tells the coordinator the weekly pace of
-// both subscriptions from the snapshots already on disk (the status line's quota
-// file and the newest Codex rollout). No network, no model. SessionStart always
+// the Claude subscription from the status line's quota snapshot already on disk.
+// No network, no model. SessionStart always
 // says it (a new, resumed, cleared or compacted context has lost it); a prompt
 // repeats it only when the picture changed or six hours have passed.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, fstatSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const WEEK = 604800, STALE = 12 * 3600, UNDER = -15, OVER = 15, REPEAT = 6 * 3600; // under/over: strictly more than 15 points
 
-const newest = (dir, pattern, depth) => {
-  const found = [];
-  const walk = (path, level) => {
-    let names; try { names = readdirSync(path); } catch { return; }
-    for (const name of names) {
-      const full = join(path, name);
-      if (level < depth) walk(full, level + 1);
-      else if (pattern.test(name)) { try { found.push([statSync(full).mtimeMs, full]); } catch { /* gone */ } }
-    }
-  };
-  walk(dir, 0);
-  return found.sort((a, b) => b[0] - a[0]).map(item => item[1]);
+const newest = dir => {
+  let names; try { names = readdirSync(dir); } catch { return undefined; }
+  return names.filter(name => name.endsWith('.json')).flatMap(name => {
+    const file = join(dir, name);
+    try { return [[statSync(file).mtimeMs, file]]; } catch { return []; }
+  }).sort((a, b) => b[0] - a[0])[0]?.[1];
 };
 
-const tail = (file, bytes = 262144) => {
-  const fd = openSync(file, 'r');
-  try {
-    const size = fstatSync(fd).size, length = Math.min(size, bytes), buffer = Buffer.alloc(length);
-    readSync(fd, buffer, 0, length, size - length);
-    return buffer.toString('utf8').split('\n');
-  } finally { closeSync(fd); }
-};
-
-// Each reader returns { used, resets, at } or undefined: missing, unreadable, past its reset or too old.
+// The reader returns { used, resets, at } or undefined: missing, unreadable, past its reset or too old.
 export function claudeSnapshot(profile, now) {
-  const [file] = newest(join(profile, 'handoff/quota'), /\.json$/, 0);
+  const file = newest(join(profile, 'handoff/quota'));
   try {
     const data = JSON.parse(readFileSync(file, 'utf8'));
     return fresh({ used: data.seven_day?.used_percentage, resets: data.seven_day?.resets_at, at: Date.parse(data.at) / 1000,
       five: open(data.five_hour?.used_percentage, data.five_hour?.resets_at, now) }, now);
   } catch { return undefined; }
-}
-
-export function codexSnapshot(profile, now) {
-  for (const file of newest(join(profile, 'codex/sessions'), /^rollout-.*\.jsonl$/, 3).slice(0, 4)) {
-    try {
-      for (const line of tail(file).reverse()) {
-        if (!line.includes('rate_limits')) continue;
-        let event; try { event = JSON.parse(line); } catch { continue; }
-        const limits = event?.payload?.rate_limits;
-        if (limits?.secondary) return fresh({ used: limits.secondary.used_percent, resets: limits.secondary.resets_at,
-          at: Date.parse(event.timestamp) / 1000, five: open(limits.primary?.used_percent, limits.primary?.resets_at, now) }, now);
-      }
-    } catch { /* next file */ }
-  }
-  return undefined;
 }
 
 // The five-hour figure counts only while its own window is still open.
@@ -78,16 +48,14 @@ const MEANING = {
 };
 
 export function signal(profile, now = Math.floor(Date.now() / 1000)) {
-  const claude = state(claudeSnapshot(profile, now), now), codex = state(codexSnapshot(profile, now), now);
-  const part = (name, s) => s
-    ? `${name} week ${s.used}% used, ${s.elapsed}% elapsed (${MEANING[s.kind]})${s.five >= 80 ? `, 5h window ${Math.round(s.five)}%` : ''}`
-    : `${name} snapshot missing or older than 12h: ordinary routing`;
-  let text = `Pace: ${part('Claude', claude)}; ${part('Codex', codex)}.`;
-  if (codex?.kind === 'under') text += ' Favour Codex for the independent productive parts it suits.';
+  const claude = state(claudeSnapshot(profile, now), now);
+  const hot = claude?.five >= 80;
+  let text = claude
+    ? `Pace: Claude week ${claude.used}% used, ${claude.elapsed}% elapsed (${MEANING[claude.kind]})${hot ? `, 5h window ${Math.round(claude.five)}%` : ''}.`
+    : 'Pace: Claude snapshot missing or older than 12h: ordinary routing.';
   if (claude?.kind === 'under') text += ' Claude has room for the parts its specialists suit.';
   text += ' Fable has no counter. Never create a part to consume quota.';
-  const hot = s => s?.five >= 80 ? '!' : '';
-  return { text, key: `${claude?.kind ?? '-'}${hot(claude)}/${codex?.kind ?? '-'}${hot(codex)}` };
+  return { text, key: `${claude?.kind ?? '-'}${hot ? '!' : ''}` };
 }
 
 export function decide(profile, event, now = Math.floor(Date.now() / 1000)) {

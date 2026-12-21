@@ -209,32 +209,6 @@ function nativeClient({ sessions, cwd }) {
   };
 }
 
-// Codex jobs the official plugin recorded for this Claude session, and only this one.
-function codexJobs(sessionID, since) {
-  const codex = join(profile, 'codex/sessions');
-  const rollouts = list(codex).filter(name => name.endsWith('.jsonl'));
-  let quota;
-  const jobs = list(join(profile, 'plugins/data/codex-openai-codex/state'))
-    .filter(name => /\/jobs\/[^/]+\.json$/.test(name)).map(json)
-    .filter(job => job?.sessionId === sessionID && Date.parse(job.completedAt ?? job.createdAt) > since)
-    .map(job => {
-      const log = job.threadId && rollouts.find(name => name.includes(job.threadId));
-      const events = log ? jsonl(log) : [];
-      const context = events.findLast(event => event.type === 'turn_context')?.payload;
-      const count = events.findLast(event => event.payload?.type === 'token_count' && event.payload.info);
-      const limits = events.findLast(event => event.payload?.rate_limits);
-      if (limits && !(quota?.at > limits.timestamp)) quota = { at: limits.timestamp, ...limits.payload.rate_limits };
-      return {
-        status: job.status, kind: job.kind, write: job.write, assignment: safe(job.summary ?? job.title),
-        durationMs: job.completedAt && job.startedAt ? Date.parse(job.completedAt) - Date.parse(job.startedAt) : null,
-        model: context?.model ?? null, effort: context?.effort ?? null, sandbox: context?.sandbox_policy?.type ?? null,
-        tokens: count?.payload.info.total_token_usage ?? null,
-        result: job.rendered ? safe(job.rendered, 4000) : null,
-      };
-    });
-  return { jobs, quota };
-}
-
 // Identical completed reads of a project file by one agent, with no edit of its
 // own in between. Successful edits reach this point as "patch" parts.
 export function rereads(data, since) {
@@ -303,15 +277,14 @@ function extras(data, sessionID, since) {
     });
   }
   const commits = [...data.sessions.values()].flatMap(s => s.commits).filter(c => c.at >= since);
-  const codex = codexJobs(sessionID, since);
   const snapshot = json(join(home, 'quota', `${sessionID}.json`));
   const times = [...data.sessions.values()].flatMap(s => s.times).filter(at => at >= since);
   return {
     durationMs: times.length ? Math.max(...times) - Math.min(...times) : null,
     permissionModes: [...data.modes], constraints, commits,
     filesOutsideProject: [...data.sessions.values()].reduce((sum, s) => sum + s.outside, 0),
-    subagents, codex: codex.jobs, usage: Object.fromEntries(usage), rereads: rereads(data, since), closure: closure(data, since),
-    quota: { claude: snapshot ?? null, codex: codex.quota ?? null },
+    subagents, usage: Object.fromEntries(usage), rereads: rereads(data, since), closure: closure(data, since),
+    quota: { claude: snapshot ?? null },
   };
 }
 
@@ -334,13 +307,6 @@ function appendix(more) {
         Object.entries(a.usage).map(([key, value]) => `${key}: ${compact(value)}`).join('; ')),
       row('REPORTED', `incarico: ${a.assignment}`),
     ]), 'nessun subagente nell’ambito'),
-    ...section('Attività OpenAI Codex', more.codex.flatMap(job => [
-      row('OBSERVED', `${job.kind} · ${job.status} · ${job.write ? 'scrittura' : 'sola lettura'} · ` +
-        `${job.model ?? 'modello UNKNOWN'} · effort ${job.effort ?? 'UNKNOWN'} · ${job.durationMs ?? 'UNKNOWN'} ms` +
-        (job.tokens ? ` · ${compact(job.tokens)}` : '')),
-      row('REPORTED', `incarico: ${job.assignment}`),
-      ...(job.result ? [row('REPORTED', 'esito dichiarato da Codex:'), '', ...job.result.split('\n').map(line => `    ${line}`), ''] : []),
-    ]), 'nessun job Codex registrato dal plugin per questa sessione'),
     ...section('Riletture candidate', more.rereads.map(r => row('OBSERVED', `${r.file}: ${r.count} riletture identiche`)),
       'nessuna rilettura identica osservata'),
     ...section('Chiusura e verifiche', [
@@ -351,11 +317,9 @@ function appendix(more) {
       ...Object.entries(more.usage).map(([key, value]) => row('OBSERVED', `${key}: ${compact(value)}`)),
       row(more.durationMs === null ? 'UNKNOWN' : 'OBSERVED', `intervallo tra primo e ultimo evento: ${more.durationMs ?? '—'} ms`),
     ], 'nessuna richiesta nell’ambito'),
-    ...section('Quote degli abbonamenti (stato dell’account, non consumo della sessione)', [
+    ...section('Quota dell’abbonamento (stato dell’account, non consumo della sessione)', [
       more.quota.claude ? row('OBSERVED', `Claude: ${JSON.stringify(more.quota.claude)}`) :
         row('UNKNOWN', 'Claude: nessuna rilevazione della statusline per questa sessione'),
-      more.quota.codex ? row('OBSERVED', `Codex: ${JSON.stringify(more.quota.codex)}`) :
-        row('UNKNOWN', 'Codex: nessuna rilevazione nei job di questa sessione'),
     ], ''),
     '',
   ].join('\n');

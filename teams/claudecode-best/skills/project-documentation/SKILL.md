@@ -5,8 +5,8 @@ description: Create or update a repository's shared technical documentation (AGE
 
 # Project documentation
 
-Shared knowledge base for developers and any AI agent (Claude Code, OpenCode,
-Codex). Documentation follows the software; keep the effort proportional to the
+Shared knowledge base for developers and any AI agent (Claude Code,
+OpenCode). Documentation follows the software; keep the effort proportional to the
 change.
 
 ## Boundaries

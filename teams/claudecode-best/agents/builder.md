@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Use for one delegable part that needs Fable's capability to implement - a high-complexity implementation, a delicate refactoring, an intricate algorithm, a complex bug, a circumscribed structural change. Give it the perimeter, the files it owns, the contract and the acceptance checks; it writes nowhere else. Not for a decision (use strategist) nor for work Sonnet, Codex or Opus do as well.
+description: Use for one delegable part that needs Fable's capability to implement - a high-complexity implementation, a delicate refactoring, an intricate algorithm, a complex bug, a circumscribed structural change. Give it the perimeter, the files it owns, the contract and the acceptance checks; it writes nowhere else. Not for a decision (use strategist) nor for work Sonnet or Opus do as well.
 model: fable
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---

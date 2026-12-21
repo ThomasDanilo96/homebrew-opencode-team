@@ -279,6 +279,30 @@ test('the strategist is a read-only Fable agent with an explicit allowlist', () 
   assert.equal(head.maxTurns, undefined, 'no arbitrary turn limit');
 });
 
+test('the reviewer is a read-only Opus agent with an explicit allowlist', () => {
+  const text = fs.readFileSync(path.join(root, 'teams/claudecode-best/agents/reviewer.md'), 'utf8');
+  const head = Object.fromEntries(text.split(/^---\s*$/m)[1].trim().split('\n').map(line => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()]));
+  assert.equal(head.name, 'reviewer');
+  assert.equal(head.model, 'opus');
+  assert.equal(head.tools, 'Read, Grep, Glob', 'nothing that runs or writes');
+});
+
+test('the handoff report carries no Codex section, even with a job left on disk', () => {
+  const profile = path.join(temp, 'handoff-profile'), id = '00000000-handoff';
+  const transcript = path.join(profile, 'projects/p', `${id}.jsonl`);
+  write(transcript, JSON.stringify({ type: 'user', uuid: 'u1', cwd: temp, timestamp: '2026-12-21T10:00:00Z', message: { content: 'ciao' } }) + '\n');
+  write(path.join(profile, 'plugins/data/codex-openai-codex/state/w/jobs/j.json'),
+    JSON.stringify({ sessionId: id, createdAt: '2026-12-21T10:00:00Z', status: 'completed', summary: 'vecchio incarico' }));
+  // No PATH: neither git nor pbcopy, so the user's clipboard is left alone.
+  const run = spawnSync(process.execPath, [path.join(root, 'teams/claudecode-best/handoff.mjs')], { encoding: 'utf8',
+    env: { PATH: '/nonexistent', CLAUDE_CONFIG_DIR: profile },
+    input: JSON.stringify({ session_id: id, transcript_path: transcript, prompt: '/handoff' }) });
+  assert.equal(JSON.parse(run.stdout).decision, 'block', run.stderr);
+  const report = fs.readFileSync(path.join(profile, 'handoff/reports', `${id}.md`), 'utf8');
+  assert.match(report, /Claude Code: vincoli, deleghe e consumi/);
+  assert.doesNotMatch(report, /codex|vecchio incarico/i);
+});
+
 test('the model guard reports a fallback from the resolved model and is silent when it cannot tell', () => {
   const profile = path.join(temp, 'guard-profile');
   write(path.join(profile, 'agents/strategist.md'), '---\nname: strategist\nmodel: fable\ntools: Read\n---\ncorpo');
@@ -326,21 +350,20 @@ test('the pace signal reads the snapshots on disk, says it once and stays quiet 
   const profile = path.join(temp, 'pace-profile'), now = 1_800_000_000, week = 604800;
   const quota = (used, at) => write(path.join(profile, 'handoff/quota/s.json'), JSON.stringify({ at: new Date(at * 1000).toISOString(),
     five_hour: { used_percentage: 9, resets_at: now + 3600 }, seven_day: { used_percentage: used, resets_at: now + week / 2 } }));
-  const codex = (used, at, resets = now + week / 4) => write(path.join(profile, 'codex/sessions/2026/12/17/rollout-a.jsonl'),
-    `{"timestamp":"x","payload":{}}\n${JSON.stringify({ timestamp: new Date(at * 1000).toISOString(),
-      payload: { rate_limits: { primary: { used_percent: 1 }, secondary: { used_percent: used, resets_at: resets } } } })}\n`);
-  assert.match(signal(profile, now).text, /Claude snapshot missing or older than 12h.*Codex snapshot missing/, 'no snapshot: ordinary routing, no figures');
-  quota(52, now - 60); codex(51, now - 60);
+  assert.match(signal(profile, now).text, /^Pace: Claude snapshot missing or older than 12h: ordinary routing\./, 'no snapshot: ordinary routing, no figures');
+  quota(52, now - 60);
   let said = signal(profile, now);
-  assert.match(said.text, /Claude week 52% used, 50% elapsed \(on pace\).*Codex week 51% used, 75% elapsed \(under pace\).*Favour Codex/);
-  assert.match(said.text, /Fable has no counter/);
-  assert.equal(said.key, 'on/under');
+  assert.match(said.text, /^Pace: Claude week 52% used, 50% elapsed \(on pace\)\. Fable has no counter/);
+  assert.doesNotMatch(said.text, /codex/i);
+  assert.equal(said.key, 'on');
   assert.match(signal(profile, now + 13 * 3600).text, /Claude snapshot missing or older than 12h/, 'a snapshot older than 12 hours is not used');
-  codex(51, now - 60, now - 1);
-  assert.match(signal(profile, now).text, /Codex snapshot missing/, 'a snapshot past its reset is not used');
-  codex(95, now - 60);
-  assert.match(signal(profile, now).text, /Codex week 95% used.*close to the limit/);
-  codex(51, now - 60);
+  write(path.join(profile, 'handoff/quota/s.json'), JSON.stringify({ at: new Date((now - 60) * 1000).toISOString(),
+    seven_day: { used_percentage: 52, resets_at: now - 1 } }));
+  assert.match(signal(profile, now).text, /Claude snapshot missing/, 'a snapshot past its reset is not used');
+  quota(95, now - 60);
+  assert.match(signal(profile, now).text, /Claude week 95% used.*close to the limit/);
+  quota(10, now - 60);
+  assert.match(signal(profile, now).text, /under pace\)\. Claude has room/);
   // Edges: exactly 15 points is on pace; a future-dated snapshot and a closed five-hour window count for nothing.
   quota(35, now - 60);
   assert.match(signal(profile, now).text, /Claude week 35% used, 50% elapsed \(on pace\)/);
@@ -352,7 +375,7 @@ test('the pace signal reads the snapshots on disk, says it once and stays quiet 
   write(path.join(profile, 'handoff/quota/s.json'), JSON.stringify({ at: new Date((now - 60) * 1000).toISOString(),
     five_hour: { used_percentage: 95, resets_at: now + 600 }, seven_day: { used_percentage: 52, resets_at: now + week / 2 } }));
   assert.match(signal(profile, now).text, /5h window 95%/);
-  assert.notEqual(signal(profile, now).key, 'on/under', 'a hot five-hour window changes the picture');
+  assert.notEqual(signal(profile, now).key, 'on', 'a hot five-hour window changes the picture');
   quota(52, now - 60);
   // SessionStart always says it; a prompt only when the picture changed or six hours passed.
   const start = { hook_event_name: 'SessionStart', session_id: 'abc-1' }, prompt = { hook_event_name: 'UserPromptSubmit', session_id: 'abc-1' };
@@ -360,7 +383,7 @@ test('the pace signal reads the snapshots on disk, says it once and stays quiet 
   assert.equal(decide(profile, prompt, now + 60), '', 'the same picture is not repeated');
   assert.equal(decide(profile, prompt, now + 5 * 3600), '');
   assert.match(decide(profile, prompt, now + 7 * 3600), /Pace: /, 'repeated after six hours');
-  quota(20, now + 7 * 3600 - 60); codex(51, now + 7 * 3600 - 60);
+  quota(20, now + 7 * 3600 - 60);
   assert.match(decide(profile, { ...prompt, session_id: 'abc-2' }, now + 7 * 3600), /Pace: /, 'a session that never heard it');
   assert.equal(decide(profile, { hook_event_name: 'Stop', session_id: 'abc-1' }, now), '', 'other events say nothing');
   assert.equal(decide(profile, { hook_event_name: 'UserPromptSubmit', session_id: '../x' }, now), '', 'no state file from an odd session id');
@@ -377,12 +400,14 @@ test.after(() => fs.rmSync(temp, { recursive: true, force: true }));
 test('the orchestration policy lives in one file that only the coordinator receives', () => {
   const dir = path.join(root, 'teams/claudecode-best');
   const policy = fs.readFileSync(path.join(dir, 'orchestration.md'), 'utf8'), standard = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
-  for (const rule of ['Assignment:', '`strategist`', '`builder`', 'gpt-6.3-astra', 'Pace:', 'isolation: worktree', 'resolvedModel'])
+  for (const rule of ['Assignment:', '`strategist`', '`builder`', '`reviewer`', 'Pace:', 'isolation: worktree', 'resolvedModel'])
     assert.ok(policy.includes(rule) && !standard.includes(rule), `${rule}: one owner, the policy`);
   assert.match(policy, /Max plan only, where the launcher allows\s+them/);
   assert.match(policy, /use neither of them,\s+and do not start Fable through `general-purpose` either/, 'Fable stays off other plans');
   assert.doesNotMatch(policy, /started with `model: "fable"`|jq -c/, 'no productive Fable path through general-purpose, no quota lookup by the model');
-  assert.match(policy, /returns no diff is a failed one/, 'a Codex delegation without a result is reported, not silently redone');
+  assert.doesNotMatch(policy, /codex|openai|gpt/i);
+  assert.match(policy, /never the model that wrote that part/);
+  assert.match(policy, /mandatory review was not done, never as passed/, 'an unavailable reviewer is declared');
   assert.doesNotMatch(policy, /one bounded consultation|at least one|minimum/i, 'no cap and no quota of consultations');
   assert.match(standard, /Gate:/, 'the gate stays where every specialist reads it');
   assert.match(standard, /No API keys, additional credits, fast mode/, 'the billing rules stay in the shared standard');

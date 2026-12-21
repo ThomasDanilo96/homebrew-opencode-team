@@ -171,7 +171,7 @@ setup() {
   cp "$src/CLAUDE.md" "$profile/CLAUDE.md"
   cp "$src/CLAUDE.md" "$profile/.installed-CLAUDE.md"
   cp "$src/orchestration.md" "$profile/orchestration.md"
-  cp "$src/agents/scout.md" "$src/agents/strategist.md" "$src/agents/builder.md" "$profile/agents/"
+  cp "$src/agents/scout.md" "$src/agents/strategist.md" "$src/agents/builder.md" "$src/agents/reviewer.md" "$profile/agents/"
   cp "$src/statusline.sh" "$profile/statusline.sh"
   cp "$src/handoff.mjs" "$src/consolidate.mjs" "$src/model-guard.mjs" "$src/pace.mjs" "$src/docdrift.mjs" "$root/shared/session-report/report.mjs" "$profile/handoff/"
   CLAUDE_CONFIG_DIR="$profile" node "$profile/handoff/handoff.mjs" --install-commands
@@ -276,7 +276,7 @@ uninstall() {
     ! grep -qs 'AI Handoff non disponibile' "$name" || rm -f "$name"
   done
   rm -f "$profile/CLAUDE.md" "$profile/.installed-CLAUDE.md" "$profile/orchestration.md" "$profile/.installed-mcp" \
-    "$profile/agents/scout.md" "$profile/agents/strategist.md" "$profile/agents/builder.md" "$profile/statusline.sh" "$profile/.installed-version" \
+    "$profile/agents/scout.md" "$profile/agents/strategist.md" "$profile/agents/builder.md" "$profile/agents/reviewer.md" "$profile/statusline.sh" "$profile/.installed-version" \
     "$profile/handoff/handoff.mjs" "$profile/handoff/consolidate.mjs" "$profile/handoff/model-guard.mjs" "$profile/handoff/pace.mjs" "$profile/handoff/docdrift.mjs" "$profile/handoff/report.mjs"
   rm -rf "${profile:?}/handoff/remoto-plugin" "${profile:?}/bin" "${profile:?}/fallback" "${profile:?}/runtime" "${profile:?}/state/project"
   desktop disable

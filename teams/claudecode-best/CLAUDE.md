@@ -36,8 +36,8 @@ it. The project's own ticket and pull request commands (start-ticket, open-pr)
 keep their flow: the gate adds no step to them.
 
 Use the existing subscription accounts only. The operator must keep paid usage
-disabled on both accounts. No API keys, additional credits, fast mode,
-provider fallback, quota workarounds, or trusting Codex project configuration.
+disabled on the Claude account. No API keys, additional credits, fast mode,
+provider fallback or quota workarounds.
 From Bash prefer `rg` for text search, `fd` for files, `ast-grep` for structural
 search and `jq` for JSON; native Read and Edit for targeted reads and changes; a
 Python or shell script for deterministic transformations when it fits better.
@@ -92,6 +92,5 @@ the mandate does not call for, and run no impeccable `hooks`, `pin`, `live` or
 update command unless asked. When the result can be rendered, check it with
 Playwright at desktop and mobile widths and read the screenshots before delivery.
 
-For handoff use native resume, recap or export. The official Codex transfer
-does not support this profile's relocated transcripts. Retain revision,
-changed paths, evidence, remaining work and approval boundaries.
+For handoff use native resume, recap or export. Retain revision, changed paths,
+evidence, remaining work and approval boundaries.
