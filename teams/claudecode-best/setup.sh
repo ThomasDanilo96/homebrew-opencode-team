@@ -45,13 +45,18 @@ add_mcp() {
 newer_or_same() { [[ $(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -1) == "$2" ]]; }
 
 # name|repository|commit|path in the repository|extra root files
+# An empty path means the skill is the repository root: only the extra files and folders are copied.
 skills='frontend-design|anthropics/skills|41bbe19d1a1a7eaab5e7bb9050a417e5c6cffc8f|skills/frontend-design|
 impeccable|pbakaus/impeccable|95457464444ec627ded315fb29e146216c1cf348|.claude/skills/impeccable|LICENSE NOTICE.md
 design-taste-frontend|Leonxlnx/taste-skill|12af471f627f866411b4bd785b19646d3672784c|skills/taste-skill|LICENSE
 redesign-existing-projects|Leonxlnx/taste-skill|a206bbf75a9d80554c0de17c1198ee2fbbc555aa|skills/redesign-skill|LICENSE
 tdd-workflow|affaan-m/ECC|b92f181b3b748d1abbc2afd94af6aa7d8c8fca29|skills/tdd-workflow|LICENSE
 verification-loop|affaan-m/ECC|b92f181b3b748d1abbc2afd94af6aa7d8c8fca29|skills/verification-loop|LICENSE
-security-review|affaan-m/ECC|b92f181b3b748d1abbc2afd94af6aa7d8c8fca29|skills/security-review|LICENSE'
+security-review|affaan-m/ECC|b92f181b3b748d1abbc2afd94af6aa7d8c8fca29|skills/security-review|LICENSE
+grilling|mattpocock/skills|6634aff3416b6cd9cc6ac825ab68349096ff35eb|skills/productivity/grilling|LICENSE
+seo-audit|coreyhaines31/marketingskills|52e78c716af775e50b80f72025413872aa0b09b5|skills/seo-audit|LICENSE
+ai-seo|coreyhaines31/marketingskills|52e78c716af775e50b80f72025413872aa0b09b5|skills/ai-seo|LICENSE
+stop-slop|hardikpandya/stop-slop|8da1f030185bdfe8471220585162991eaeb970e9||SKILL.md references LICENSE'
 local_skills='project-documentation documentation-lookup'
 
 install_skills() {
@@ -64,8 +69,8 @@ install_skills() {
     git init -q "$work/$name"
     git -C "$work/$name" fetch -q --depth 1 "https://github.com/$repo.git" "$commit" </dev/null
     git -C "$work/$name" checkout -q --detach FETCH_HEAD
-    cp -R "$work/$name/$path" "$work/$name.skill"
-    for file in $extra; do cp "$work/$name/$file" "$work/$name.skill/"; done
+    if [[ -n $path ]]; then cp -R "$work/$name/$path" "$work/$name.skill"; else mkdir "$work/$name.skill"; fi
+    for file in $extra; do cp -R "$work/$name/$file" "$work/$name.skill/"; done
     echo "$commit" >"$work/$name.skill/.pin"
     rm -rf "${profile:?}/skills/$name"
     mv "$work/$name.skill" "$profile/skills/$name"

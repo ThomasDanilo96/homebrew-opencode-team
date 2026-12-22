@@ -92,5 +92,14 @@ the mandate does not call for, and run no impeccable `hooks`, `pin`, `live` or
 update command unless asked. When the result can be rendered, check it with
 Playwright at desktop and mobile widths and read the screenshots before delivery.
 
+Other skills, only for their own case:
+
+- `grilling`: when the user asks to be questioned about a plan ("grill", "fammi
+  domande"), or before a large and ambiguous mandate; never on your own
+  initiative for small work.
+- `seo-audit` and `ai-seo`: only for mandates about a site's SEO or visibility.
+  Run the `ai-seo` script only on the user's own sites and when asked.
+- `stop-slop`: prose meant for clients; not code, commits or reports.
+
 For handoff use native resume, recap or export. Retain revision, changed paths,
 evidence, remaining work and approval boundaries.

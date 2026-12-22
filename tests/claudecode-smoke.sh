@@ -31,9 +31,13 @@ mine='[.hooks.Stop[].hooks[].command | select(. == "echo mio-accanto" or . == ".
 check 'user hooks kept on update' jq -e "$mine" "$profile/settings.json"
 check 'billing guard restored' jq -e '.fastMode == false' "$profile/settings.json"
 for skill in frontend-design impeccable design-taste-frontend redesign-existing-projects tdd-workflow \
-  verification-loop security-review project-documentation documentation-lookup; do
+  verification-loop security-review grilling seo-audit ai-seo stop-slop \
+  project-documentation documentation-lookup; do
   check "skill $skill" test -f "$profile/skills/$skill/SKILL.md"
 done
+check 'stop-slop references' test -f "$profile/skills/stop-slop/references/phrases.md"
+check 'stop-slop license' test -f "$profile/skills/stop-slop/LICENSE"
+check 'stop-slop without .git' test ! -e "$profile/skills/stop-slop/.git"
 check 'eight handoff commands' test "$(grep -l 'AI Handoff non disponibile' "$profile"/commands/*.md | wc -l | tr -d ' ')" = 8
 claude() { CLAUDE_CONFIG_DIR="$profile" "$HOME/.local/bin/claude" "$@"; }
 # A real MCP handshake with each registered server.

@@ -11,6 +11,7 @@
 - `builder` agent (Fable, `Read, Grep, Glob, Edit, Write, Bash`) replaces starting Fable through `general-purpose`; the launcher denies it, like `strategist`, on every plan but Max.
 - The routing instructions use one table of who owns which part.
 - `pace.mjs` hook: one line with the weekly pace of Claude from the snapshot on disk, at session start and when it changes.
+- Four more third-party skills, pinned by commit and MIT licensed: `grilling`, `seo-audit`, `ai-seo` and `stop-slop`. The profile instructions say when each one applies.
 
 ## 0.3.20
 

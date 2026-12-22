@@ -225,6 +225,10 @@ it looks is judged on a real terminal.
 | `redesign-existing-projects` | taste-skill v2.1.0 | improving interfaces | MIT |
 | `impeccable` | skill-v4.13.7 | audit, accessibility, polish | Apache-2.0 |
 | `tdd-workflow`, `verification-loop`, `security-review` | ECC `b92f181` | engineering checks | MIT |
+| `grilling` | `mattpocock/skills` `6634aff` | questions about a plan, on request or before a large ambiguous mandate | MIT |
+| `seo-audit` | `coreyhaines31/marketingskills` `52e78c7` | SEO audits | MIT |
+| `ai-seo` | `coreyhaines31/marketingskills` `52e78c7` | visibility in AI answers; its script only on your own sites, on request | MIT |
+| `stop-slop` | `hardikpandya/stop-slop` `8da1f03` | prose for clients | MIT |
 
 Third-party components are not copied into this repository: `setup` downloads
 them from their publishers at the versions above, with their license files where
