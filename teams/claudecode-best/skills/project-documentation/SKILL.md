@@ -32,10 +32,10 @@ change.
    `node "$CLAUDE_CONFIG_DIR/handoff/docdrift.mjs"` (no model, read-only): it
    lists repository paths the documents cite that no longer exist. Fix those
    that concern your change and name the others in one line.
-3. **Audit**, only when the user asks for it: run the drift check below on the
-   whole repository and fix every path it lists, in the page that cites it.
-4. **Nothing**: internal refactor, typo, small fix with no documentable effect.
-   Write nothing and say nothing more about it.
+3. **Audit**, only when the user asks for it: run the drift check from case 2 on
+   the whole repository and fix every path it lists, in the page that cites it.
+4. **Nothing**: a typo or, if the structure in case 1 already exists, an internal
+   refactor or a small fix with no documentable effect. Write nothing and say nothing more about it.
 
 ## Initialize
 

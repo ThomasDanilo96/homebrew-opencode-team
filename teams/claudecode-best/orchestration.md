@@ -32,7 +32,7 @@ permissions: use them for what they are for.
 | Bounded small task | you |
 | Advanced debugging, specialist development; fallback when Fable is unavailable or not appropriate | Opus (`general-purpose`, `model: "opus"`) |
 | Read-only survey: inventory, call path, where something lives | `scout` (Haiku) |
-| Review | the project's own reviewer if there is one, else `reviewer` (Opus, read-only), by requirement and risk |
+| Review | the project's own reviewer if there is one, else `strategist` (Fable, read-only) for what Opus wrote, you included, and `reviewer` (Opus, read-only) for what Sonnet or `builder` wrote; by requirement and risk |
 
 - `strategist` and `builder` are Fable: Max plan only, where the launcher allows
   them. On any other plan (Pro, Team standard, unrecognised) Fable bills credits: use neither of them,
