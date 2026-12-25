@@ -156,7 +156,7 @@ from iPhone are not verified.
 | Significant independent implementation, bounded bug fix, isolable component, relevant tests, substantial technical documentation | Claude Opus (`general-purpose`, `model: "opus"`) |
 | Ordinary delegable implementation | Claude Sonnet (`general-purpose`, `model: "sonnet"`) |
 | Bounded small task | the coordinator itself |
-| Review | the project's own reviewer if there is one, else the `reviewer` agent (Opus, `Read, Grep, Glob`): it receives the diff, the mandate and the acceptance criteria, not the author's conclusions |
+| Review | the project's own reviewer if there is one, else the `strategist` agent (Fable, `Read, Grep, Glob`) for what Opus wrote, the coordinator included, and the `reviewer` agent (Opus, `Read, Grep, Glob`) for what Sonnet or `builder` wrote; by requirement and risk. It receives the diff, the mandate and the acceptance criteria, not the author's conclusions |
 
 The reviewer is never the model that wrote that part: `strategist` (Fable)
 reviews what the coordinator or another Opus agent wrote; `reviewer` (Opus)
