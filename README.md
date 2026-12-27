@@ -15,6 +15,10 @@ claudecode best setup
 See the [ClaudeCode BEST guide](docs/claudecode-best.md) for sign-in, updates,
 uninstall, Desktop, screenshots, limits and third-party licenses.
 
+**Website (Italian):** [OpenCode Team](https://www.danilodantoni.it/opencode-team/) and
+[ClaudeCode BEST](https://www.danilodantoni.it/claudecode-best/), by
+[Danilo D'Antoni](https://www.danilodantoni.it/).
+
 Two isolated profiles on **OpenCode V2**, with one launcher and config
 generator (`shared/profiles.mjs`). Native V2 owns agents, tools, permissions,
 skills, MCP and sessions. No extra server, router, daemon, OmO, Codex bridge
