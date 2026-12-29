@@ -278,12 +278,12 @@ instruction, not a guarantee.
 
 When a session has changed files and ran, successfully, a verification command
 (a check, test, lint or build script, `pytest`, `make`, …) that the project's
-`AGENTS.md`, `CLAUDE.md` and `docs/` never name, a `Stop` hook asks once for it to
+`AGENTS.md`, `CLAUDE.md` and `docs/` never name, a `Stop` hook asks, at most once per session, for it to
 be written down, with its prerequisites. It reads only the transcript and the
-documents, makes no model request of its own, and cannot repeat: the
-continuation it causes is never blocked again. A session with no edits, a run without a
+documents, makes no model request of its own, and recognises in the transcript
+the reminder it already gave. A session with no edits, a run without a
 successful result, or a command already documented gets no reminder. Text inside quotes,
-heredocs and comments, and commands joined by `||`, are never counted as runs. Only the turn that just
+heredocs and comments, commands joined by `||` and commands started in the background are never counted as successful runs. Only the turn that just
 ended counts, a script that is not in the repository is ignored, and so is a file handed to a linter
 or compiler (the check wants a whole word such as `test` or `ci` in the script name).
 The reminder asks for the reusable command, not a list of the files that were run. The next

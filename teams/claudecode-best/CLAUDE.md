@@ -20,8 +20,13 @@ contracts first. Deploy: only documented procedures with explicit approval.
 Before a significant change, in proportion to its risk, identify the affected
 symbols and callers (Serena), contracts, invariants, authorization, tenant
 isolation, data integrity, migrations, recorded decisions and existing tests.
-Run those tests and the targeted regression check before delivering. Report the
-outcome of each check as observed; what was not run is not verified.
+Run those tests and the targeted regression check before delivering, and only
+them while working; run the full suite once, at the end, when the project or the
+risk requires it. After a failure rerun what failed. Do not repeat a passed check unless something
+relevant to it has changed since. Run slow independent checks in parallel only if
+they share no database, ports or files. Mandatory project checks and the review
+the gate requires are never skipped. Report the outcome of each check as
+observed; what was not run is not verified.
 
 Preserve exact requirements and open gates through native compaction, and
 resume only unfinished work. Use bounded reads and outputs, reuse verified

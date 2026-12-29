@@ -18,7 +18,7 @@ prodotti separati. Non condividono configurazione né credenziali.
 - `setup.sh`: installatore idempotente (`claudecode best setup|uninstall|desktop`); non tocca credenziali né sessioni.
 - `CLAUDE.md`: istruzioni del profilo (standard BEST, anche per i subagenti); `orchestration.md`: politica del coordinatore (ruolo, Assignment, scelta degli specialisti, quote), passata dal launcher con `--append-system-prompt-file` e quindi solo alla sessione principale; `settings.json`, `statusline.sh`.
 - `project.mjs`: passa al CLI (con `--append-system-prompt`, come testo semplice), `AGENTS.md`, `CLAUDE.md`, i comandi e gli agenti locali (cartella `.claude` del progetto); impostazioni, hook e permessi del progetto non vengono mai caricati.
-- `consolidate.mjs`: hook `Stop` che chiede una volta di documentare un comando di verifica riuscito e non documentato; nessuna richiesta al modello.
+- `consolidate.mjs`: hook `Stop` che chiede, al massimo una volta per sessione, di documentare un comando di verifica riuscito e non documentato (riconosce il promemoria già dato dal record dell'hook nel transcript); nessuna richiesta al modello.
 - `model-guard.mjs`: hook `PostToolUse` sul tool `Agent`: se il modello risolto (`resolvedModel`, presente già al lancio) non è la famiglia richiesta (alias nella chiamata o `model` del file dell'agente) aggiunge un avviso; non blocca, non ritenta, nessuna richiesta al modello.
 - `docdrift.mjs`: elenca i percorsi citati nei documenti che non esistono più (sola lettura, nessun modello).
 - `handoff.mjs` e `handoff-remoto/`: AI Handoff a zero token (hook `UserPromptExpansion` e plugin remoto).

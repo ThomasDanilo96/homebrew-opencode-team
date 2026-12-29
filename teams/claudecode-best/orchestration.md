@@ -61,6 +61,12 @@ permissions: use them for what they are for.
 - If `reviewer` is not available (limit or error), do not retry and do not switch
   provider: state that the mandatory review was not done, never as passed.
 
+Waiting: a command that may take more than a minute runs in the background and
+you wait for its notification, doing only independent work meanwhile; no `sleep`
+or polling loop in the foreground. For external state that sends no notification
+(CI, deploy) use a single background check with a reasonable interval and a time
+limit.
+
 Balancing the subscription: the profile tells you the weekly pace of Claude (a
 line starting "Pace:") at the start of a session and when it changes; do not look
 the quota up yourself. Indicative target: 85-90% of the week on Max (Ultra is

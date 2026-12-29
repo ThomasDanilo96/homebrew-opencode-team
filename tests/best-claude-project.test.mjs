@@ -254,6 +254,7 @@ test('the Stop reminder fires only for edited sessions with an undocumented veri
   assert.match(reminder([edit, run('b', 'python3 app/tests_x.py')].join('\n'), dir), /app\/tests_x\.py/, 'a real test file still counts');
   assert.equal(reminder([edit, run('b', './tools/check.sh || true')].join('\n'), dir), '', 'an alternative proves nothing');
   assert.equal(reminder([edit, use('b', 'Bash', { command: './tools/check.sh' }, false)].join('\n'), dir), '', 'no result, no run');
+  assert.equal(reminder([edit, use('b', 'Bash', { command: './tools/check.sh', run_in_background: true })].join('\n'), dir), '', 'a background launch is not a successful run');
   assert.equal(reminder([use('e2', 'Bash', { command: 'echo "x > a.py"' }), run('b', './tools/check.sh')].join('\n'), dir), '', 'a quoted redirection is no edit');
   const prompt = JSON.stringify({ type: 'user', message: { content: 'domanda successiva' } });
   assert.equal(reminder([edit, run('b', './tools/check.sh --fast'), prompt].join('\n'), dir), '', 'an earlier turn is not repeated');
@@ -262,6 +263,27 @@ test('the Stop reminder fires only for edited sessions with an undocumented veri
   const hook = spawnSync(process.execPath, [path.join(root, 'teams/claudecode-best/consolidate.mjs')],
     { input: JSON.stringify({ stop_hook_active: true, transcript_path: '/x', cwd: dir }), encoding: 'utf8' });
   assert.equal(hook.stdout, '', 'the continuation is never blocked again');
+});
+
+test('the Stop reminder appears at most once per session, and a quotation of it does not count', () => {
+  const dir = repository('stop-once', { 'AGENTS.md': 'Istruzioni', 'tools/check.sh': '#!/bin/sh', 'tools/lint.sh': '#!/bin/sh' });
+  const line = (type, content) => JSON.stringify({ type, message: { content } });
+  const work = script => [line('user', 'prossimo mandato'),
+    line('assistant', [{ type: 'tool_use', id: `e-${script}`, name: 'Edit', input: { file_path: path.join(dir, 'a.py') } }, { type: 'tool_use', id: script, name: 'Bash', input: { command: `./tools/${script}` } }]),
+    line('user', [`e-${script}`, script].map(id => ({ type: 'tool_result', tool_use_id: id, content: 'ok' })))];
+  const session = (...lines) => reminder([...lines, ...work('lint.sh')].join('\n'), dir);
+  const first = reminder(work('check.sh').join('\n'), dir);
+  assert.match(first, /check\.sh/, 'the first reminder');
+  const blocked = (text, hookEvent = 'Stop') => JSON.stringify({ type: 'attachment', attachment: { type: 'hook_blocking_error', hookName: hookEvent, hookEvent, blockingError: { blockingError: text, command: 'node consolidate.mjs' } } });
+  assert.equal(session(...work('check.sh'), blocked(first)), '', 'no second reminder, even for another command');
+  assert.match(session(blocked('Un altro hook')), /lint\.sh/, 'another Stop hook does not count');
+  assert.match(session(blocked(first, 'SubagentStop')), /lint\.sh/, 'another event does not count');
+  for (const [where, quoted] of [
+    ['a tool result', line('user', [{ type: 'tool_result', tool_use_id: 'x', content: first }])],
+    ['an answer', line('assistant', [{ type: 'text', text: first }])],
+    ['a prompt', line('user', first)],
+    ['a tool result holding the record itself', line('user', [{ type: 'tool_result', tool_use_id: 'x', content: blocked(first) }])],
+  ]) assert.match(session(quoted), /lint\.sh/, `${where} is only a quotation`);
 });
 
 test('the drift check lists only repository paths the documents cite and no longer exist', () => {

@@ -12,6 +12,7 @@
 - The routing instructions use one table of who owns which part.
 - `pace.mjs` hook: one line with the weekly pace of Claude from the snapshot on disk, at session start and when it changes.
 - Four more third-party skills, pinned by commit and MIT licensed: `grilling`, `seo-audit`, `ai-seo` and `stop-slop`. The profile instructions say when each one applies.
+- The documentation reminder of the `Stop` hook appears at most once per session. The instructions ask for commands that may take more than a minute to run in the background, without foreground polling, and for targeted tests while working, with the full suite once before delivery when the project or the risk requires it. The effect on real work is not measured.
 
 ## 0.3.20
 

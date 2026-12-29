@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Stop hook: when a session changed files and ran a verification command that
-// the project's documents never mention, ask once for it to be written down.
+// the project's documents never mention, ask for it to be written down, at most
+// once per session.
 // Reads the transcript and the documents only. Never loops: the continuation
 // it causes carries stop_hook_active, and read-only sessions have no edits.
 import { execFileSync } from 'node:child_process';
@@ -54,6 +55,8 @@ export function verifiedCommands(transcript, root) {
     if (call.name !== 'Bash') continue;
     const raw = String(call.input?.command ?? ''), script = code(raw);
     if (REDIRECT.test(script) || SCRIPT_WRITE.test(raw)) edited = true;
+    // The result of a background run only says that it started.
+    if (call.input?.run_in_background) continue;
     // `a || b` does not say which of the two ran or failed: it proves nothing.
     if (script.includes('||')) continue;
     // Output of cat, grep or echo is not a run of the command it prints.
@@ -80,10 +83,18 @@ export function documented(root) {
   return text.replaceAll('./', '');
 }
 
+const LEAD = 'Hai eseguito con successo, e la documentazione del progetto non cita: ';
+// The record Claude Code writes when this hook blocks a stop; the same words in a
+// tool result, an answer or a prompt are only a quotation.
+const reminded = transcript => records(transcript).some(({ type, isSidechain, attachment }) => type === 'attachment' && !isSidechain &&
+  attachment?.type === 'hook_blocking_error' && attachment.hookEvent === 'Stop' &&
+  String(attachment.blockingError?.blockingError).startsWith(LEAD));
+
 export function reminder(transcript, root) {
+  if (reminded(transcript)) return '';
   const known = documented(root);
   const missing = verifiedCommands(transcript, root).filter(fragment => !known.includes(fragment));
-  return missing.length ? 'Hai eseguito con successo, e la documentazione del progetto non cita: ' +
+  return missing.length ? LEAD +
     `${missing.slice(0, 5).map(fragment => `\`${fragment}\``).join(', ')}. Scrivi ora come si esegue, con i prerequisiti che hai trovato ` +
     '(in `docs/dev/testing.md`, `setup.md` o `AGENTS.md`, dove il progetto li tiene), poi concludi. ' +
     'Documenta il comando riutilizzabile (esecutore e prerequisiti), non un elenco dei file eseguiti: se quello generale è già scritto, non aggiungere nulla. ' +
